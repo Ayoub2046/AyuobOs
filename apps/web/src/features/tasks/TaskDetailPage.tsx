@@ -13,6 +13,14 @@ import { useToast } from '../../components/ui/Toast';
 import TaskForm from './TaskForm';
 
 export default function TaskDetailPage({ id }: { id: string }) {
+  return (
+    <ProtectedRoute>
+      <TaskDetailPageContent id={id} />
+    </ProtectedRoute>
+  );
+}
+
+function TaskDetailPageContent({ id }: { id: string }) {
   const task = useApiData<Task>(`/api/tasks/${id}`);
   const projects = useApiList<Project>('/api/projects', { page_size: 200 });
   const subtasks = useApiList<Subtask>(`/api/tasks/${id}/subtasks`, undefined, [id]);
@@ -61,8 +69,7 @@ export default function TaskDetailPage({ id }: { id: string }) {
   const history = activity.items.filter((a) => a.entity_id === id);
 
   return (
-    <ProtectedRoute>
-      <AppShell title={task.data?.title ?? 'Task'} subtitle="Task details and history" breadcrumbs={['Tasks', task.data?.title ?? id]}
+    <AppShell title={task.data?.title ?? 'Task'} subtitle="Task details and history" breadcrumbs={['Tasks', task.data?.title ?? id]}
         actions={<button className="btn btn-outline-secondary btn-sm" onClick={() => setEditOpen(true)}><i className="bi bi-pencil me-1" />Edit</button>}>
         {task.loading ? <LoadingSkeleton rows={8} /> : task.error || !task.data ? <ErrorBanner error={task.error ?? 'Task not found'} onRetry={() => void task.reload()} /> : (
           <div className="row g-3">
@@ -115,7 +122,6 @@ export default function TaskDetailPage({ id }: { id: string }) {
         <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit task" size="lg">
           {task.data && <TaskForm projects={projects.items} initial={task.data} busy={busy} error={formError} onSubmit={save} onCancel={() => setEditOpen(false)} />}
         </Modal>
-      </AppShell>
-    </ProtectedRoute>
+    </AppShell>
   );
 }

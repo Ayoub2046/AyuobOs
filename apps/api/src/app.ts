@@ -6,6 +6,8 @@ import { env } from './config/env.js';
 import { apiRateLimit } from './middleware/rateLimit.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 import { apiRouter } from './routes/index.js';
+import { loginConfigController } from './controllers/loginConfigController.js';
+import { asyncHandler } from './middleware/errorHandler.js';
 
 export function createApp() {
   const app = express();
@@ -19,9 +21,18 @@ export function createApp() {
     next();
   });
 
+  const allowedOrigins = env.FRONTEND_URL.split(',').map((s) => s.trim()).filter(Boolean);
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
   app.use(cors({
-    origin: env.FRONTEND_URL.split(',').map((s) => s.trim()),
+    origin(origin, callback) {
+      if (!origin) { callback(null, true); return; }
+      if (allowedOrigins.includes(origin)) { callback(null, true); return; }
+      if (env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`Origin ${origin} not allowed by CORS`));
+    },
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
@@ -32,6 +43,9 @@ export function createApp() {
   app.get('/health', (_req, res) => {
     res.json({ success: true, data: { status: 'ok', service: 'ayuob-os-api', time: new Date().toISOString() }, error: null });
   });
+
+  // Public read-only login screen configuration (no auth required)
+  app.get('/api/public/login-config', apiRateLimit, asyncHandler(loginConfigController.getPublic));
 
   app.use('/api', apiRateLimit, apiRouter);
   app.use(notFoundHandler);

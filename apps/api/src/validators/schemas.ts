@@ -196,15 +196,40 @@ export const profileUpdate = z.object({
   avatar_url: optionalText(500), phone: optionalText(50), location: optionalText(200), bio: optionalText(5000),
 });
 
+export const uiPreferencesSchema = z.object({
+  accent_color: z.string().regex(/^#[0-9a-fA-F]{3,8}$/, 'Invalid hex color').optional(),
+  density: z.enum(['compact', 'comfortable', 'spacious']).optional(),
+  sidebar_collapsed: z.boolean().optional(),
+  starred_projects: z.array(uuid).max(500).optional(),
+  login_background_url: z.string().trim().max(1000).nullable().optional(),
+  login_background_path: z.string().trim().max(500).nullable().optional(),
+});
+
+export const loginBackgroundUpdate = z.object({
+  url: z.string().trim().max(1000).refine(
+    (v) => v === '' || /^https?:\/\//i.test(v) || v.startsWith('/'),
+    'Enter a valid http(s) image URL or relative path',
+  ).nullable().optional(),
+  storage_path: z.string().trim().max(500).nullable().optional(),
+});
+
 export const settingsUpdate = z.object({
   theme: z.enum(['light', 'dark', 'system']).optional(),
   language: z.enum(['en', 'so']).optional(),
   timezone: z.string().max(100).optional(),
   notification_preferences: z.record(z.boolean()).optional(),
+  ui_preferences: uiPreferencesSchema.optional(),
   daily_goal_minutes: z.number().int().min(0).max(1440).optional(),
   weekly_goal_minutes: z.number().int().min(0).max(10080).optional(),
   financial_modules_enabled: z.boolean().optional(),
   github_enabled: z.boolean().optional(),
+});
+
+export const reportExportCreate = z.object({
+  name: text(200),
+  type: text(60),
+  format: text(20),
+  rows: z.number().int().min(0).default(0),
 });
 
 export const activityCreate = z.object({

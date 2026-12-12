@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { writeRateLimit } from '../middleware/rateLimit.js';
 import { profileRouter } from './profile.routes.js';
+import { adminRouter } from './admin.routes.js';
 import { projectsRouter, milestonesRouter, goalMilestonesRouter } from './projects.routes.js';
 import { tasksRouter, subtasksRouter } from './tasks.routes.js';
 import {
@@ -25,6 +26,7 @@ apiRouter.use((req, res, next) => {
 });
 
 apiRouter.use('/profile', profileRouter);
+apiRouter.use('/admin', adminRouter);
 apiRouter.use('/projects', projectsRouter);
 apiRouter.use('/milestones/goals', goalMilestonesRouter);
 apiRouter.use('/milestones', milestonesRouter);

@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import EmptyState from '../../components/ui/EmptyState';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import ErrorBanner from '../../components/ui/ErrorBanner';
+import UserAvatar from '../../components/ui/UserAvatar';
 import { MultiLineChart, DoughnutChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import type { ActivityLog, AppNotification, CalendarEvent, Goal, Project, Task } from '../../types';
@@ -24,6 +25,13 @@ interface FocusStats {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function localDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 function greeting(date: Date): string {
   const h = date.getHours();
@@ -52,21 +60,39 @@ function dayKeys(count: number): string[] {
 }
 
 function deltaText(current: number, previous: number): string {
-  if (previous === 0) return current > 0 ? `${current} this week` : 'No activity yet';
+  if (previous === 0) return current > 0 ? `↑ +${current} this week` : 'No activity yet';
   const pct = Math.round(((current - previous) / previous) * 100);
-  return `${pct >= 0 ? '+' : ''}${pct}% vs last week`;
+  return `${pct >= 0 ? '↑ +' : '↓ '}${pct}%`;
 }
 
 function Wave({ color }: { color: string }) {
   return (
-    <svg className="wave" viewBox="0 0 300 40" preserveAspectRatio="none" aria-hidden="true">
-      <path d="M0 28 C 40 8, 70 38, 110 24 S 180 4, 220 20 S 270 34, 300 16 L300 40 L0 40 Z" fill={color} opacity="0.22" />
-      <path d="M0 30 C 40 10, 70 40, 110 26 S 180 6, 220 22 S 270 36, 300 18" fill="none" stroke={color} strokeWidth="2" opacity="0.6" />
+    <svg className="wave" viewBox="0 0 300 42" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={`wave-${color.replace('#', '')}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.34" />
+          <stop offset="100%" stopColor={color} stopOpacity="0.02" />
+        </linearGradient>
+      </defs>
+      <path d="M0 30 C 45 14, 75 36, 120 22 S 190 8, 235 20 S 275 28, 300 10 L300 42 L0 42 Z" fill={`url(#wave-${color.replace('#', '')})`} />
+      <path d="M0 30 C 45 14, 75 36, 120 22 S 190 8, 235 20 S 275 28, 300 10" fill="none" stroke={color} strokeWidth="2.2" opacity="0.72" />
     </svg>
   );
 }
 
-function GradientStat({ variant, icon, value, label, hint }: { variant: 'blue' | 'green' | 'purple' | 'gold'; icon: string; value: string | number; label: string; hint: string }) {
+function GradientStat({
+  variant,
+  icon,
+  value,
+  label,
+  hint,
+}: {
+  variant: 'blue' | 'green' | 'purple' | 'gold';
+  icon: string;
+  value: string | number;
+  label: string;
+  hint: string;
+}) {
   const wave = { blue: '#60a5fa', green: '#4ade80', purple: '#a78bfa', gold: '#fbbf24' }[variant];
   return (
     <div className={`stat-gradient stat-${variant} h-100`}>
@@ -82,7 +108,10 @@ function GradientStat({ variant, icon, value, label, hint }: { variant: 'blue' |
 }
 
 const priorityPill: Record<string, string> = {
-  Low: 'priority-low', Medium: 'priority-medium', High: 'priority-high', Critical: 'priority-critical',
+  Low: 'priority-low',
+  Medium: 'priority-medium',
+  High: 'priority-high',
+  Critical: 'priority-critical',
 };
 
 function statusDot(status: string): string {
@@ -97,32 +126,44 @@ function statusDot(status: string): string {
   }
 }
 
-function projectVisual(category: string): { icon: string; className: string } {
+function projectVisual(category: string): { icon: string; className: string; barColor: string } {
   const c = (category || '').toLowerCase();
-  if (c.includes('education')) return { icon: 'bi-mortarboard-fill', className: 'bg-primary-subtle text-primary' };
-  if (c.includes('artificial') || c.includes('ai') || c.includes('machine')) return { icon: 'bi-robot', className: 'bg-success-subtle text-success' };
-  if (c.includes('research') || c.includes('climate')) return { icon: 'bi-flask', className: 'bg-info-subtle text-info' };
-  if (c.includes('business')) return { icon: 'bi-briefcase-fill', className: 'bg-warning-subtle text-warning' };
-  return { icon: 'bi-folder-fill', className: 'bg-secondary-subtle text-secondary' };
+  if (c.includes('education') || c.includes('academic')) return { icon: 'bi-mortarboard-fill', className: 'bg-primary-subtle text-primary', barColor: '#3b82f6' };
+  if (c.includes('artificial') || c.includes('ai') || c.includes('machine')) return { icon: 'bi-robot', className: 'bg-success-subtle text-success', barColor: '#22c55e' };
+  if (c.includes('research') || c.includes('climate')) return { icon: 'bi-flask', className: 'bg-info-subtle text-info', barColor: '#0ea5e9' };
+  if (c.includes('business') || c.includes('web')) return { icon: 'bi-briefcase-fill', className: 'bg-warning-subtle text-warning', barColor: '#84cc16' };
+  return { icon: 'bi-folder-fill', className: 'bg-secondary-subtle text-secondary', barColor: '#6366f1' };
 }
 
 const notifStyles: Record<string, { icon: string; className: string }> = {
-  overdue: { icon: 'bi-exclamation-lg', className: 'bg-danger-subtle text-danger-emphasis' },
-  task_reminder: { icon: 'bi-check2-square', className: 'bg-primary-subtle text-primary-emphasis' },
-  upcoming_deadline: { icon: 'bi-calendar-event', className: 'bg-warning-subtle text-warning-emphasis' },
-  project_milestone: { icon: 'bi-flag-fill', className: 'bg-success-subtle text-success-emphasis' },
-  goal_reminder: { icon: 'bi-bullseye', className: 'bg-info-subtle text-info-emphasis' },
-  system: { icon: 'bi-info-circle', className: 'bg-secondary-subtle text-secondary-emphasis' },
+  overdue: { icon: 'bi-exclamation-circle-fill', className: 'bg-danger-subtle text-danger' },
+  task_reminder: { icon: 'bi-check-circle-fill', className: 'bg-success-subtle text-success' },
+  upcoming_deadline: { icon: 'bi-calendar-event-fill', className: 'bg-warning-subtle text-warning' },
+  project_milestone: { icon: 'bi-flag-fill', className: 'bg-primary-subtle text-primary' },
+  goal_reminder: { icon: 'bi-bullseye', className: 'bg-info-subtle text-info' },
+  system: { icon: 'bi-info-circle-fill', className: 'bg-primary-subtle text-primary' },
 };
 
-function activityIcon(entityType: string): { icon: string; className: string } {
+function activityVisual(entityType: string, action: string): { icon: string; className: string } {
   const t = (entityType || '').toLowerCase();
-  if (t.includes('task')) return { icon: 'bi-check2-square', className: 'text-success' };
+  const a = (action || '').toLowerCase();
+  if (a === 'complete' || t.includes('task')) return { icon: 'bi-check-circle-fill', className: 'text-success' };
   if (t.includes('project')) return { icon: 'bi-folder-fill', className: 'text-primary' };
   if (t.includes('note')) return { icon: 'bi-sticky-fill', className: 'text-warning' };
   if (t.includes('goal')) return { icon: 'bi-bullseye', className: 'text-info' };
   if (t.includes('focus')) return { icon: 'bi-stopwatch-fill', className: 'text-purple' };
   return { icon: 'bi-activity', className: 'text-muted-ayuob' };
+}
+
+function formatActivityText(a: ActivityLog): string {
+  const action = a.action ? `${a.action.charAt(0).toUpperCase()}${a.action.slice(1)}` : 'Updated';
+  const entity = (a.entity_type || 'item').replace(/_/g, ' ');
+  const metaTitle = typeof a.metadata?.title === 'string' && a.metadata.title.trim()
+    ? a.metadata.title.trim()
+    : typeof a.metadata?.name === 'string' && a.metadata.name.trim()
+      ? a.metadata.name.trim()
+      : null;
+  return metaTitle ? `${action} ${entity}: ${metaTitle}` : `${action} ${entity}`;
 }
 
 export default function Dashboard() {
@@ -131,11 +172,24 @@ export default function Dashboard() {
   const [now, setNow] = useState<Date | null>(null);
   const [windowDays, setWindowDays] = useState(7);
 
+  const eventWindow = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start.getTime() + 31 * 864e5);
+    return {
+      page_size: 100,
+      sort: 'start_at',
+      dir: 'asc',
+      from: start.toISOString(),
+      to: end.toISOString(),
+    };
+  }, []);
+
   const summary = useApiData<Summary>('/api/analytics/summary');
   const tasks = useApiList<Task>('/api/tasks', { page_size: 200, sort: 'due_date', dir: 'asc' });
   const projects = useApiList<Project>('/api/projects', { page_size: 200 });
-  const events = useApiList<CalendarEvent>('/api/calendar', { page_size: 100, from: new Date().toISOString(), to: new Date(Date.now() + 30 * 864e5).toISOString() });
-  const activity = useApiList<ActivityLog>('/api/activity', { page_size: 6 });
+  const events = useApiList<CalendarEvent>('/api/calendar', eventWindow);
+  const activity = useApiList<ActivityLog>('/api/activity', { page_size: 5 });
   const goals = useApiList<Goal>('/api/goals', { page_size: 100 });
   const notifications = useApiList<AppNotification>('/api/notifications', { page_size: 5, sort: 'created_at', dir: 'desc' });
   const focus = useApiData<FocusStats>('/api/focus/stats');
@@ -148,7 +202,6 @@ export default function Dashboard() {
   const focusByDay = useMemo(() => focus.data?.by_day ?? {}, [focus.data]);
 
   const firstName = profile?.full_name?.split(' ')[0] || 'there';
-  const initials = (profile?.full_name ?? 'AO').split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || 'AO';
 
   const keys7 = useMemo(() => dayKeys(7), []);
   const last7 = keys7.reduce((sum, k) => sum + (daily[k] ?? 0), 0);
@@ -157,17 +210,51 @@ export default function Dashboard() {
     return keys.reduce((sum, k) => sum + (daily[k] ?? 0), 0);
   }, [daily]);
 
-  const todayTasks = useMemo(
-    () => tasks.items.filter((t) => (t.due_date === today || t.start_date === today) && !['Completed', 'Cancelled'].includes(t.status)).slice(0, 5),
-    [tasks.items, today],
+  const todayTasks = useMemo(() => {
+    const matched = tasks.items.filter((t) => {
+      if (t.status === 'Cancelled') return false;
+      const completedToday = t.status === 'Completed' && t.completed_at?.slice(0, 10) === today;
+      const scheduledToday = t.due_date === today || t.start_date === today;
+      return completedToday || scheduledToday;
+    });
+    return matched
+      .sort((a, b) => Number(a.status === 'Completed') - Number(b.status === 'Completed'))
+      .slice(0, 5);
+  }, [tasks.items, today]);
+
+  const activeProjects = useMemo(
+    () => projects.items.filter((p) => !['Completed', 'Archived'].includes(p.status)).slice(0, 4),
+    [projects.items],
   );
-  const activeProjects = useMemo(() => projects.items.filter((p) => !['Completed', 'Archived'].includes(p.status)).slice(0, 4), [projects.items]);
-  const upcomingEvents = useMemo(() => [...events.items].sort((a, b) => a.start_at.localeCompare(b.start_at)).slice(0, 4), [events.items]);
-  const goalAverage = goals.items.length ? Math.round(goals.items.reduce((sum, g) => sum + Number(g.progress || 0), 0) / goals.items.length) : 0;
-  const topGoals = useMemo(() => [...goals.items].sort((a, b) => Number(b.progress) - Number(a.progress)).slice(0, 4), [goals.items]);
+  const upcomingEvents = useMemo(() => {
+    const nowMs = Date.now();
+    const todayLocal = localDateKey(new Date());
+    return [...events.items]
+      .filter((e) => {
+        if (e.all_day) return localDateKey(new Date(e.start_at)) >= todayLocal;
+        const endOrStart = Date.parse(e.end_at || e.start_at);
+        return Number.isNaN(endOrStart) || endOrStart >= nowMs;
+      })
+      .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))
+      .slice(0, 4);
+  }, [events.items]);
+  const goalAverage = goals.items.length
+    ? Math.round(goals.items.reduce((sum, g) => sum + Number(g.progress || 0), 0) / goals.items.length)
+    : 0;
+  const topGoals = useMemo(
+    () => [...goals.items].sort((a, b) => Number(b.progress) - Number(a.progress)).slice(0, 4),
+    [goals.items],
+  );
 
   const chartKeys = dayKeys(windowDays);
-  const chartLabels = chartKeys.map((k) => new Date(`${k}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' }));
+  const chartLabels = chartKeys.map((k) =>
+    new Date(`${k}T00:00:00Z`).toLocaleDateString(undefined, {
+      weekday: windowDays <= 7 ? 'short' : undefined,
+      month: windowDays > 7 ? 'short' : undefined,
+      day: windowDays > 7 ? 'numeric' : undefined,
+      timeZone: 'UTC',
+    }),
+  );
   const taskSeries = chartKeys.map((k) => daily[k] ?? 0);
   const focusSeries = chartKeys.map((k) => Math.round(((focusByDay[k] ?? 0) / 60) * 10) / 10);
 
@@ -179,20 +266,28 @@ export default function Dashboard() {
     { href: '/goals?new=1', icon: 'bi-trophy', label: 'Set Goal', className: 'qa-goal' },
   ];
 
-  async function completeTask(id: string) {
+  async function toggleTask(task: Task) {
     try {
-      await api.patch(`/api/tasks/${id}/complete`, {});
-      toast.success('Task completed');
-      await tasks.reload();
-      await summary.reload();
+      if (task.status === 'Completed') {
+        await api.patch(`/api/tasks/${task.id}`, { status: 'To Do' });
+        toast.info('Task reopened');
+      } else {
+        await api.patch(`/api/tasks/${task.id}/complete`, {});
+        toast.success('Task completed');
+      }
+      await Promise.all([tasks.reload(), summary.reload()]);
+      window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
     } catch (err) {
-      toast.error('Could not complete task', err instanceof Error ? err.message : undefined);
+      toast.error('Could not update task', err instanceof Error ? err.message : undefined);
     }
   }
 
   async function openNotification(n: AppNotification) {
     try {
-      if (!n.read) await api.patch(`/api/notifications/${n.id}/read`, { read: true });
+      if (!n.read) {
+        await api.patch(`/api/notifications/${n.id}/read`, { read: true });
+        window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
+      }
     } catch { /* non-fatal */ }
     if (n.link) window.location.href = n.link;
     else await notifications.reload();
@@ -203,16 +298,16 @@ export default function Dashboard() {
       {/* Greeting hero */}
       <div className="row g-3 align-items-stretch mb-3">
         <div className="col-xl-7">
-          <div className="d-flex align-items-center gap-3 h-100">
+          <div className="d-flex align-items-center gap-3 h-100 py-1">
             <div className="avatar-ring flex-shrink-0">
-              {profile?.avatar_url?.startsWith('http')
-                ? <img src={profile.avatar_url} alt="" className="avatar-lg" />
-                : <span className="avatar-lg avatar-initials">{initials}</span>}
+              <UserAvatar name={profile?.full_name} avatarUrl={profile?.avatar_url} className="avatar-lg" />
             </div>
             <div className="min-w-0">
-              <h2 className="dash-greeting">{now ? greeting(now) : 'Welcome'}, {firstName}! <span aria-hidden="true">👋</span></h2>
+              <h2 className="dash-greeting">
+                {now ? greeting(now) : 'Welcome'}, {firstName}! <span aria-hidden="true">👋</span>
+              </h2>
               <p className="text-muted-ayuob mb-1 small">Let&apos;s make today productive and achieve more.</p>
-              <div className="small text-muted-ayuob">
+              <div className="small text-muted-ayuob fw-medium">
                 <i className="bi bi-calendar3 me-2" />
                 {now ? now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '\u00a0'}
               </div>
@@ -221,15 +316,24 @@ export default function Dashboard() {
         </div>
         <div className="col-xl-5">
           <div className="quote-card h-100">
-            <svg className="quote-art" viewBox="0 0 400 160" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-              <circle cx="300" cy="42" r="24" fill="#fde68a" opacity="0.85" />
-              <path d="M0 160 L90 70 L150 125 L210 60 L290 140 L340 100 L400 160 Z" fill="#8fb3c9" opacity="0.5" />
-              <path d="M0 160 L70 100 L130 140 L200 85 L270 145 L330 115 L400 160 Z" fill="#5d87a3" opacity="0.5" />
-              <path d="M0 160 L110 120 L190 150 L260 110 L340 145 L400 130 L400 160 Z" fill="#385d78" opacity="0.45" />
-              <path d="M318 88 L318 76 M314 80 L322 80" stroke="#334155" strokeWidth="2" />
+            <svg className="quote-art" viewBox="0 0 420 160" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+              <defs>
+                <radialGradient id="quote-sun" cx="76%" cy="28%" r="36%">
+                  <stop offset="0%" stopColor="#fef08a" stopOpacity="0.9" />
+                  <stop offset="50%" stopColor="#fde68a" stopOpacity="0.35" />
+                  <stop offset="100%" stopColor="#fde68a" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+              <rect width="420" height="160" fill="url(#quote-sun)" />
+              <path d="M60 160 L145 78 L205 128 L272 56 L355 138 L420 96 L420 160 Z" fill="#93b4cc" opacity="0.45" />
+              <path d="M120 160 L195 95 L252 138 L315 68 L385 135 L420 112 L420 160 Z" fill="#5c82a0" opacity="0.55" />
+              <path d="M210 160 L292 78 L338 54 L392 126 L420 118 L420 160 Z" fill="#2c4964" opacity="0.72" />
+              {/* Peak hiker silhouette */}
+              <circle cx="338" cy="36" r="3.4" fill="#1e293b" />
+              <path d="M338 40 L338 49 M338 43 L333 47 M338 43 L343 46 M338 49 L335 55 M338 49 L341 55" stroke="#1e293b" strokeWidth="2.1" strokeLinecap="round" />
             </svg>
             <div className="quote-text">“Dream big, build bigger.”</div>
-            <div className="quote-author">— {profile?.full_name ?? 'Ayuob Adan Abdi'}</div>
+            <div className="quote-author">— {profile?.full_name || (profile?.is_owner ? 'Ayuob Adan Abdi' : 'AYUOB OS')}</div>
           </div>
         </div>
       </div>
@@ -238,10 +342,18 @@ export default function Dashboard() {
 
       {/* Stat cards */}
       <div className="row g-3 mb-3">
-        <div className="col-6 col-xl-3"><GradientStat variant="blue" icon="bi-folder-fill" value={summary.loading ? '…' : stats.total_projects ?? 0} label="Total Projects" hint={`${stats.active_projects ?? 0} active`} /></div>
-        <div className="col-6 col-xl-3"><GradientStat variant="green" icon="bi-check2-circle" value={summary.loading ? '…' : `${stats.task_completion_rate ?? 0}%`} label="Productivity" hint={deltaText(last7, prev7)} /></div>
-        <div className="col-6 col-xl-3"><GradientStat variant="purple" icon="bi-clipboard-check-fill" value={summary.loading ? '…' : stats.completed_tasks ?? 0} label="Tasks Completed" hint={`${stats.pending_tasks ?? 0} pending`} /></div>
-        <div className="col-6 col-xl-3"><GradientStat variant="gold" icon="bi-trophy-fill" value={summary.loading ? '…' : stats.active_goals ?? 0} label="Goals Active" hint={`${stats.completed_goals ?? 0} completed`} /></div>
+        <div className="col-6 col-xl-3">
+          <GradientStat variant="blue" icon="bi-folder-fill" value={summary.loading ? '…' : stats.total_projects ?? 0} label="Total Projects" hint={`${stats.active_projects ?? 0} active`} />
+        </div>
+        <div className="col-6 col-xl-3">
+          <GradientStat variant="green" icon="bi-check-circle-fill" value={summary.loading ? '…' : `${stats.task_completion_rate ?? 0}%`} label="Productivity" hint={deltaText(last7, prev7)} />
+        </div>
+        <div className="col-6 col-xl-3">
+          <GradientStat variant="purple" icon="bi-clipboard2-check-fill" value={summary.loading ? '…' : stats.completed_tasks ?? 0} label="Tasks Completed" hint={`${stats.pending_tasks ?? 0} pending`} />
+        </div>
+        <div className="col-6 col-xl-3">
+          <GradientStat variant="gold" icon="bi-trophy-fill" value={summary.loading ? '…' : stats.active_goals ?? 0} label="Goals Active" hint={`${stats.completed_goals ?? 0} completed`} />
+        </div>
       </div>
 
       {/* Productivity / Today / Notifications */}
@@ -250,7 +362,7 @@ export default function Dashboard() {
           <div className="dash-card h-100">
             <div className="dash-card-head">
               <h3 className="dash-card-title"><i className="bi bi-bar-chart-fill text-primary" />Productivity Overview</h3>
-              <select className="form-select form-select-sm w-auto" aria-label="Chart range" value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))}>
+              <select className="form-select form-select-sm w-auto rounded-pill px-3" aria-label="Chart range" value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))}>
                 <option value={7}>Last 7 Days</option>
                 <option value={14}>Last 14 Days</option>
                 <option value={30}>Last 30 Days</option>
@@ -263,14 +375,14 @@ export default function Dashboard() {
                   { label: 'Tasks Completed', values: taskSeries, color: '#2563eb', fill: true },
                   { label: 'Focus Hours', values: focusSeries, color: '#22c55e', fill: true },
                 ]}
-                height={260}
+                height={250}
               />
             )}
           </div>
         </div>
 
         <div className="col-12 col-md-6 col-xl-4">
-          <div className="dash-card h-100">
+          <div className="dash-card h-100 d-flex flex-column">
             <div className="dash-card-head">
               <h3 className="dash-card-title"><i className="bi bi-check-circle-fill text-success" />Today&apos;s Tasks</h3>
               <a className="dash-link" href="/tasks">View all →</a>
@@ -278,16 +390,29 @@ export default function Dashboard() {
             {tasks.loading ? <LoadingSkeleton rows={5} /> : tasks.error ? <ErrorBanner error={tasks.error} onRetry={() => void tasks.reload()} /> : todayTasks.length === 0 ? (
               <EmptyState icon="bi-check2-circle" title="Nothing scheduled today" message="Add a task to plan your day." action={<a className="btn btn-accent btn-sm" href="/tasks?new=1">Create task</a>} />
             ) : (
-              <>
-                {todayTasks.map((t) => (
-                  <div className="dash-task-row d-flex align-items-center gap-2" key={t.id}>
-                    <input type="checkbox" className="form-check-input m-0" aria-label={`Complete ${t.title}`} onChange={() => void completeTask(t.id)} />
-                    <a href={`/tasks/${t.id}`} className="task-title small flex-grow-1 text-decoration-none text-reset text-truncate">{t.title}</a>
-                    <span className={`priority-pill ${priorityPill[t.priority] ?? 'priority-medium'}`}>{t.priority}</span>
-                  </div>
-                ))}
-                <a className="btn btn-outline-secondary btn-sm w-100 mt-3" href="/tasks?new=1"><i className="bi bi-plus-lg me-1" />Add task</a>
-              </>
+              <div className="d-flex flex-column flex-grow-1">
+                {todayTasks.map((t) => {
+                  const done = t.status === 'Completed';
+                  return (
+                    <div className={`dash-task-row d-flex align-items-center gap-2 ${done ? 'is-done' : ''}`} key={t.id}>
+                      <input
+                        type="checkbox"
+                        className="form-check-input m-0"
+                        checked={done}
+                        aria-label={done ? `Reopen ${t.title}` : `Complete ${t.title}`}
+                        onChange={() => void toggleTask(t)}
+                      />
+                      <a href={`/tasks/${t.id}`} className={`task-title small flex-grow-1 text-decoration-none text-reset text-truncate ${done ? 'text-decoration-line-through text-muted-ayuob' : 'fw-medium'}`}>
+                        {t.title}
+                      </a>
+                      {!done && <span className={`priority-pill ${priorityPill[t.priority] ?? 'priority-medium'}`}>{t.priority}</span>}
+                    </div>
+                  );
+                })}
+                <a className="btn btn-outline-secondary btn-sm w-100 mt-auto pt-2 pb-2" href="/tasks?new=1">
+                  <i className="bi bi-plus-lg me-1" />Add task
+                </a>
+              </div>
             )}
           </div>
         </div>
@@ -306,7 +431,7 @@ export default function Dashboard() {
                 <button type="button" key={n.id} className="notif-row w-100 text-start bg-transparent border-0 p-0" onClick={() => void openNotification(n)}>
                   <span className={`notif-ico ${style.className}`}><i className={`bi ${style.icon}`} /></span>
                   <span className="flex-grow-1 min-w-0">
-                    <span className={`notif-title d-block ${n.read ? 'text-muted-ayuob' : ''}`}>{n.title}</span>
+                    <span className={`notif-title d-block text-truncate ${n.read ? 'text-muted-ayuob' : ''}`}>{n.title}</span>
                     {n.message && <span className="d-block text-muted-ayuob text-truncate" style={{ fontSize: '0.7rem' }}>{n.message}</span>}
                   </span>
                   <span className="notif-time">{timeAgo(n.created_at)}</span>
@@ -340,7 +465,13 @@ export default function Dashboard() {
                           <span className="name d-block text-truncate">{p.name}</span>
                           <span className="cat d-block text-truncate">{p.category}</span>
                           <span className="d-flex align-items-center gap-2 mt-2">
-                            <span className="progress flex-grow-1"><span className="progress-bar" style={{ width: `${progress}%`, backgroundColor: progress >= 100 ? '#22c55e' : '#97f827' }} /></span>
+                            <span className="progress flex-grow-1">
+                              <span className="progress-bar" style={{ width: `${progress}%`, backgroundColor: visual.barColor }} />
+                            </span>
+                            <span className="mini-project-arrow" aria-hidden="true"><i className="bi bi-arrow-right-short" /></span>
+                          </span>
+                          <span className="d-flex align-items-center justify-content-between mt-1">
+                            <span className="fw-semibold" style={{ fontSize: '0.66rem', color: 'var(--ayuob-muted)' }}>{progress}%</span>
                             <span className="status"><span className="status-dot" style={{ background: statusDot(p.status) }} />{p.status}</span>
                           </span>
                         </span>
@@ -363,24 +494,28 @@ export default function Dashboard() {
               <EmptyState icon="bi-bullseye" title="No goals yet" message="Define your next milestone." action={<a className="btn btn-accent btn-sm" href="/goals?new=1">Create goal</a>} />
             ) : (
               <div className="d-flex align-items-center gap-3">
-                <div style={{ width: 150, flexShrink: 0 }}>
+                <div style={{ width: 146, flexShrink: 0 }}>
                   <DoughnutChart
                     labels={['Progress', 'Remaining']}
                     values={[goalAverage, Math.max(0, 100 - goalAverage)]}
-                    colors={['#97F827', 'rgba(100,116,139,0.14)']}
+                    colors={['#84e61f', 'rgba(100,116,139,0.14)']}
                     showLegend={false}
                     cutout="76%"
+                    borderRadius={8}
                     centerLabel={`${goalAverage}%`}
                     centerSub="Overall"
-                    height={150}
+                    height={146}
                   />
                 </div>
                 <div className="flex-grow-1 min-w-0">
                   {topGoals.map((g) => {
                     const done = g.status === 'Completed' || Number(g.progress) >= 100;
+                    const active = g.status === 'In Progress';
                     return (
                       <a href="/goals" key={g.id} className="goal-list-item text-decoration-none text-reset">
-                        <span className={`goal-check ${done ? 'done' : ''}`}>{done && <i className="bi bi-check-lg" />}</span>
+                        <span className={`goal-check ${done ? 'done' : active ? 'border-success text-success' : ''}`}>
+                          {done ? <i className="bi bi-check-lg" /> : active ? <i className="bi bi-check-lg" /> : null}
+                        </span>
                         <span className="text-truncate">{g.title}</span>
                         <span className="pct">{Math.round(Number(g.progress) || 0)}%</span>
                       </a>
@@ -398,13 +533,21 @@ export default function Dashboard() {
               <h3 className="dash-card-title"><i className="bi bi-calendar3 text-primary" />Upcoming Events</h3>
               <a className="dash-link" href="/calendar">View all →</a>
             </div>
-            {events.loading ? <LoadingSkeleton rows={4} /> : upcomingEvents.length === 0 ? (
+            {events.loading ? <LoadingSkeleton rows={4} /> : events.error ? (
+              <div className="small text-danger py-2">
+                <div className="mb-2">{events.error}</div>
+                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => void events.reload()}>Retry</button>
+              </div>
+            ) : upcomingEvents.length === 0 ? (
               <EmptyState icon="bi-calendar" title="No upcoming events" message="Plan your week in the calendar." action={<a className="btn btn-accent btn-sm" href="/calendar">Open calendar</a>} />
             ) : upcomingEvents.map((e) => {
               const d = new Date(e.start_at);
               return (
                 <a href="/calendar" key={e.id} className="event-row text-decoration-none text-reset">
-                  <span className="event-date"><span className="day">{d.getDate()}</span><span className="month">{MONTHS[d.getMonth()]}</span></span>
+                  <span className="event-date">
+                    <span className="day">{d.getDate()}</span>
+                    <span className="month">{MONTHS[d.getMonth()]}</span>
+                  </span>
                   <span className="min-w-0">
                     <span className="event-title d-block text-truncate">{e.title}</span>
                     <span className="event-meta d-block">
@@ -420,36 +563,38 @@ export default function Dashboard() {
 
       {/* Quick actions / Recent activity */}
       <div className="row g-3">
-        <div className="col-12 col-xl-6">
+        <div className="col-12 col-xl-7">
           <div className="dash-card h-100">
             <div className="dash-card-head">
               <h3 className="dash-card-title"><i className="bi bi-lightning-charge-fill text-warning" />Quick Actions</h3>
             </div>
             <div className="row g-2">
               {quickActions.map((a) => (
-                <div className="col-6 col-md" key={a.href}>
-                  <a href={a.href} className={`quick-action-btn ${a.className} text-decoration-none`}><i className={`bi ${a.icon}`} />{a.label}</a>
+                <div className="col-6 col-sm-4 col-md" key={a.href}>
+                  <a href={a.href} className={`quick-action-btn ${a.className} text-decoration-none`}>
+                    <i className={`bi ${a.icon}`} />
+                    <span>{a.label}</span>
+                  </a>
                 </div>
               ))}
             </div>
           </div>
         </div>
-        <div className="col-12 col-xl-6">
+        <div className="col-12 col-xl-5">
           <div className="dash-card h-100">
             <div className="dash-card-head">
-              <h3 className="dash-card-title"><i className="bi bi-activity text-info" />Recent Activity</h3>
+              <h3 className="dash-card-title"><i className="bi bi-activity text-primary" />Recent Activity</h3>
               <a className="dash-link" href="/reports">View all →</a>
             </div>
             {activity.loading ? <LoadingSkeleton rows={4} /> : activity.items.length === 0 ? (
               <EmptyState icon="bi-clock-history" title="No activity yet" message="Your changes will be recorded here." />
-            ) : activity.items.map((a) => {
-              const style = activityIcon(a.entity_type);
+            ) : activity.items.slice(0, 4).map((a) => {
+              const style = activityVisual(a.entity_type, a.action);
               return (
                 <div className="activity-row" key={a.id}>
                   <i className={`bi ${style.icon} ${style.className} mt-1`} />
                   <div className="flex-grow-1 min-w-0">
-                    <div className="small text-truncate text-capitalize">{a.action} {a.entity_type}</div>
-                    <div className="text-muted-ayuob" style={{ fontSize: '0.7rem' }}>{new Date(a.created_at).toLocaleString()}</div>
+                    <div className="small text-truncate fw-medium">{formatActivityText(a)}</div>
                   </div>
                   <span className="notif-time">{timeAgo(a.created_at)}</span>
                 </div>

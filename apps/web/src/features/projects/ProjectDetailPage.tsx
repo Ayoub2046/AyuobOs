@@ -39,6 +39,14 @@ const statusColorMap: Record<ProjectStatus, string> = {
 };
 
 export default function ProjectDetailPage({ id }: { id: string }) {
+  return (
+    <ProtectedRoute>
+      <ProjectDetailPageContent id={id} />
+    </ProtectedRoute>
+  );
+}
+
+function ProjectDetailPageContent({ id }: { id: string }) {
   const project = useApiData<Project>(`/api/projects/${id}`);
   const milestones = useApiList<ProjectMilestone>('/api/milestones', { project_id: id, page_size: 100, sort: 'due_date', dir: 'asc' }, [id]);
   const tasks = useApiList<Task>('/api/tasks', { project_id: id, page_size: 100 }, [id]);
@@ -56,6 +64,9 @@ export default function ProjectDetailPage({ id }: { id: string }) {
 
   const p = project.data;
   const repoMatch = p?.repository_url?.match(/github\.com\/([^/]+)\/([^/#?]+)/);
+
+  // Team members from project (placeholder - would come from API in full implementation)
+  const teamMembers = p?.team_members ?? [];
 
   function checkGithub() {
     if (githubChecked || !repoMatch) return;
@@ -143,8 +154,7 @@ export default function ProjectDetailPage({ id }: { id: string }) {
   }
 
   return (
-    <ProtectedRoute>
-      <AppShell title={p?.name ?? 'Project'} subtitle={p?.category} breadcrumbs={['Projects', p?.name ?? id]}
+    <AppShell title={p?.name ?? 'Project'} subtitle={p?.category} breadcrumbs={['Projects', p?.name ?? id]}
         actions={<>
           <button className="btn btn-outline-secondary btn-sm" onClick={() => setEditOpen(true)}><i className="bi bi-pencil me-1" />Edit</button>
           <button className="btn btn-outline-primary btn-sm" title="Duplicate project" disabled={busy || !p} onClick={() => void duplicateProject()}><i className="bi bi-files me-1" />Duplicate</button>
@@ -160,6 +170,31 @@ export default function ProjectDetailPage({ id }: { id: string }) {
                   <div className="small text-muted-ayuob mt-2">{p.start_date ? `Started ${new Date(p.start_date).toLocaleDateString()}` : 'No start date'} · {p.deadline ? `Due ${new Date(p.deadline).toLocaleDateString()}` : 'No deadline'}</div>
                 </div>
                 <div style={{ minWidth: 220, flex: 1, maxWidth: 360 }}><ProgressBar value={Number(p.progress)} label="Progress" /></div>
+              </div>
+            </div>
+            {/* Budget & time tracking summary */}
+            <div className="card-ayuob p-3 mb-3 border-top border-ayuob border-start border-4">
+              <div className="d-flex justify-content-between align-items-start">
+                <div>
+                  <h6 className="mb-2 small text-uppercase text-muted-ayuob">Budget & Time</h6>
+                  <div className="row g-2">
+                    <div className="col-6">
+                      <div className="d-flex align-items-center gap-1">
+                        <span><i className="bi bi-calendar-event me-1" /></span>
+                        <span>Total logged</span>
+                      </div>
+                      <div className="mt-1 small text-muted-ayuob">{p.actual_minutes ?? 0} min</div>
+                    </div>
+                    <div className="col-6">
+                      <div className="d-flex align-items-center gap-1">
+                        <span><i className="bi bi-dollar-sign me-1" /></span>
+                        <span>Estimated budget</span>
+                      </div>
+                      <div className="mt-1 small text-muted-ayuob">${p.estimated_budget ?? 0}</div>
+                    </div>
+                  </div>
+                </div>
+                <div className="progress progress-sm mt-2" style={{ height: 4 }} aria-label="Progress"><div className="progress-bar" style={{ width: `${Number(p.progress) || 0}%` }} aria-valuenow={Number(p.progress)} aria-valuemin={0} aria-valuemax={100} /></div>
               </div>
             </div>
             <div className="d-flex flex-column flex-sm-row gap-2 mb-3">
@@ -181,12 +216,32 @@ export default function ProjectDetailPage({ id }: { id: string }) {
                   <div className="row g-2">
                     <div className="col-6"><span className="text-capitalize">{p.category}</span></div>
                     <div className="col-6"><strong>{tasks.items.length} tasks</strong></div>
+                  </div>
+                  <div className="row g-2 mt-2">
                     <div className="col-6"><strong>{milestones.items.length} milestones</strong></div>
                     <div className="col-6"><span className="text-capitalize">{p.progress_mode?.replace('_', ' ')}</span></div>
+                  </div>
+                  <div className="row g-2 mt-2">
                     <div className="col-6"><strong>{Number(p.progress)}%</strong></div>
                     <div className="col-6">{p.deadline ? `Due ${new Date(p.deadline).toLocaleDateString()}` : 'No deadline'}</div>
                   </div>
                 </div>
+                {/* Team members section */}
+                {teamMembers.length ? (
+                  <div className="mt-3 small text-muted-ayuob">
+                    <div className="d-flex align-items-center justify-content-between">
+                      <span>Team</span>
+                      <span className="text-capitalize">{teamMembers.length} members</span>
+                    </div>
+                    {teamMembers.map((m: {name: string; email?: string}, idx: number) => (
+                      <div key={idx} className="d-flex align-items-center gap-2 mt-1">
+                        <span className="badge bg-body-tertiary border border-ayuob rounded-pill px-2 py-1 small">{m.name || (m.email ?? '')}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-3 text-caption small text-muted-ayuob">No team members assigned</div>
+                )}
               </div>
             )}
 
@@ -291,7 +346,6 @@ export default function ProjectDetailPage({ id }: { id: string }) {
         <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit project" size="lg">
           {p && <ProjectForm initial={p} busy={busy} error={formError} onSubmit={saveEdit} onCancel={() => setEditOpen(false)} />}
         </Modal>
-      </AppShell>
-    </ProtectedRoute>
+    </AppShell>
   );
 }

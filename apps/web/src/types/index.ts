@@ -35,6 +35,9 @@ export interface Project {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  team_members?: Array<{ name: string; email?: string }>;
+  actual_minutes?: number;
+  estimated_budget?: number;
 }
 
 export type TaskStatus = 'To Do' | 'In Progress' | 'Review' | 'Completed' | 'Cancelled';
@@ -414,6 +417,13 @@ export interface Profile {
   updated_at: string;
 }
 
+export interface UiPreferences {
+  accent_color?: string;
+  density?: 'compact' | 'comfortable' | 'spacious';
+  sidebar_collapsed?: boolean;
+  starred_projects?: string[];
+}
+
 export interface UserSettings {
   id: string;
   user_id: string;
@@ -421,6 +431,7 @@ export interface UserSettings {
   language: 'en' | 'so';
   timezone: string;
   notification_preferences: Record<string, boolean>;
+  ui_preferences?: UiPreferences;
   daily_goal_minutes: number;
   weekly_goal_minutes: number;
   financial_modules_enabled: boolean;

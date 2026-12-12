@@ -3,8 +3,6 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import LoginForm from '../features/auth/LoginForm';
 ---
 
-<BaseLayout title="Sign in">
-  <div class="auth-shell">
-    <LoginForm client:load />
-  </div>
+<BaseLayout title="Sign in" description="Sign in to AYUOB OS — Build. Track. Grow.">
+  <LoginForm client:load />
 </BaseLayout>

@@ -1,5 +1,8 @@
 import type { Request, Response } from 'express';
 import { allRecords } from '../services/crud.js';
+import { getAdmin } from '../services/supabase.js';
+import { parse } from '../utils/validate.js';
+import { reportExportCreate } from '../validators/schemas.js';
 import { ok, AppError } from '../utils/response.js';
 
 type Column = { key: string; label: string };
@@ -82,7 +85,7 @@ export const reportsController = {
       }
       case 'business': {
         const data = (await allRecords<Row>('business_transactions', req.userId)).filter((r) => within(`${r.transaction_date}T12:00:00Z`));
-        title = 'JSOM TECH financial report (private)';
+        title = req.isOwner ? 'JSOM TECH financial report (private)' : 'Business financial report (private)';
         columns = [{ key: 'transaction_date', label: 'Date' }, { key: 'type', label: 'Type' }, { key: 'category', label: 'Category' }, { key: 'description', label: 'Description' }, { key: 'amount', label: 'Amount' }, { key: 'currency', label: 'Currency' }];
         rows = data;
         const revenue = data.filter((r) => r.type === 'revenue').reduce((s, r) => s + Number(r.amount || 0), 0);
@@ -103,5 +106,50 @@ export const reportsController = {
     }
 
     ok(res, { type, title, generated_at: new Date().toISOString(), period: { from: fromISO, to: toISO }, columns, rows, summary });
+  },
+
+  async history(req: Request, res: Response) {
+    const { data, error } = await getAdmin()
+      .from('activity_logs')
+      .select('id, metadata, created_at')
+      .eq('user_id', req.userId)
+      .eq('entity_type', 'report')
+      .eq('action', 'exported')
+      .order('created_at', { ascending: false })
+      .limit(25);
+    if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
+    const items = (data ?? []).map((row) => {
+      const m = (row.metadata && typeof row.metadata === 'object') ? (row.metadata as Record<string, unknown>) : {};
+      return {
+        id: row.id,
+        name: typeof m.name === 'string' ? m.name : 'Report',
+        type: typeof m.type === 'string' ? m.type : 'tasks',
+        format: typeof m.format === 'string' ? m.format : 'CSV',
+        rows: typeof m.rows === 'number' ? m.rows : 0,
+        generated_at: row.created_at,
+      };
+    });
+    ok(res, items);
+  },
+
+  async recordExport(req: Request, res: Response) {
+    const values = parse(reportExportCreate, req.body);
+    const { data, error } = await getAdmin()
+      .from('activity_logs')
+      .insert({
+        user_id: req.userId,
+        action: 'exported',
+        entity_type: 'report',
+        entity_id: null,
+        metadata: values,
+      })
+      .select('id, metadata, created_at')
+      .single();
+    if (error) throw new AppError(error.message, 400, 'DATABASE_ERROR');
+    ok(res, {
+      id: data.id,
+      ...values,
+      generated_at: data.created_at,
+    }, undefined, 201);
   },
 };

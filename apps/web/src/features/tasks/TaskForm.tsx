@@ -22,6 +22,7 @@ interface Props {
   projects: Project[];
   initial?: Task | null;
   defaultProject?: string;
+  defaultStatus?: Task['status'];
   busy?: boolean;
   error?: string | null;
   submitLabel?: string;
@@ -29,14 +30,14 @@ interface Props {
   onCancel?: () => void;
 }
 
-export default function TaskForm({ projects, initial, defaultProject, busy, error, submitLabel = 'Save task', onSubmit, onCancel }: Props) {
+export default function TaskForm({ projects, initial, defaultProject, defaultStatus, busy, error, submitLabel = 'Save task', onSubmit, onCancel }: Props) {
   const { register, handleSubmit, formState: { errors } } = useForm<TaskFormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
       title: initial?.title ?? '',
       description: initial?.description ?? '',
       project_id: initial?.project_id ?? defaultProject ?? '',
-      status: initial?.status ?? 'To Do',
+      status: initial?.status ?? defaultStatus ?? 'To Do',
       priority: initial?.priority ?? 'Medium',
       category: initial?.category ?? 'General',
       start_date: initial?.start_date ?? '',

@@ -9,8 +9,15 @@ export default function QuickAdd({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className="dropdown">
-      <button className={`btn btn-accent d-flex align-items-center gap-2 ${compact ? 'btn-icon rounded-circle' : ''}`} type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Quick add">
-        <i className="bi bi-plus-lg" /> {!compact && <span className="d-none d-md-inline">Quick add</span>}
+      <button
+        className={`btn d-flex align-items-center gap-2 ${compact ? 'btn-icon border-0 text-muted-ayuob' : 'btn-accent'}`}
+        type="button"
+        data-bs-toggle="dropdown"
+        aria-expanded="false"
+        aria-label="Quick add"
+        title="Quick add"
+      >
+        <i className="bi bi-plus-lg fs-5" /> {!compact && <span className="d-none d-md-inline">Quick add</span>}
       </button>
       <div className="dropdown-menu dropdown-menu-end shadow border-ayuob">
         {actions.map((a) => (

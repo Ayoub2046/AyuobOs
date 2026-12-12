@@ -4,23 +4,57 @@ import AppShell from '../../components/layout/AppShell';
 import ProjectsPage from './ProjectsPage';
 
 type View = 'grid' | 'list' | 'kanban' | 'timeline';
-const views: View[] = ['grid', 'list', 'kanban', 'timeline'];
+
+const viewMeta: { key: View; label: string; icon: string }[] = [
+  { key: 'grid', label: 'Grid', icon: 'bi-grid-fill' },
+  { key: 'list', label: 'List', icon: 'bi-list-ul' },
+  { key: 'kanban', label: 'Kanban', icon: 'bi-kanban' },
+  { key: 'timeline', label: 'Timeline', icon: 'bi-calendar3-week' },
+];
 
 export default function ProjectsListPage() {
   const [view, setView] = useState<View>('grid');
 
   return (
     <ProtectedRoute>
-      <AppShell title="Projects" subtitle="Plan, track and deliver your work" breadcrumbs={['Projects']}>
-        <div className="d-flex flex-column flex-sm-row gap-2 mb-3">
-          <a className="btn btn-accent" href="/projects/new"><i className="bi bi-plus-lg me-1" />New project</a>
+      <AppShell title="My Projects" subtitle="Manage and track all your projects in one place." breadcrumbs={['Projects']} hideHeader>
+        {/* Breadcrumb */}
+        <nav aria-label="Breadcrumb" className="subpage-crumb">
+          <a href="/dashboard" aria-label="Dashboard"><i className="bi bi-house-door" /></a>
+          <i className="bi bi-chevron-right" style={{ fontSize: '0.65rem' }} />
+          <span className="fw-semibold text-reset">Projects</span>
+        </nav>
 
-          <div className="btn-group btn-group-sm" role="group" aria-label="Projects view">
-            {views.map((v) => (
-              <button key={v} type="button"
-                className={`btn ${view === v ? 'btn-primary-ayuob active' : 'btn-outline-secondary'} text-capitalize`}
-                onClick={() => setView(v)}>{v}</button>
-            ))}
+        {/* Page Header */}
+        <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+          <div className="d-flex align-items-center gap-3">
+            <span className="subpage-icon subpage-icon-dark" aria-hidden="true">
+              <i className="bi bi-folder-fill" />
+            </span>
+            <div>
+              <h1 className="page-title fw-bold">My Projects</h1>
+              <p className="page-subtitle mb-0">Manage and track all your projects in one place.</p>
+            </div>
+          </div>
+
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            <div className="view-switcher" role="group" aria-label="Projects view">
+              {viewMeta.map((v) => (
+                <button
+                  key={v.key}
+                  type="button"
+                  className={`view-switcher-btn ${view === v.key ? 'active' : ''}`}
+                  onClick={() => setView(v.key)}
+                >
+                  <i className={`bi ${v.icon}`} />
+                  <span>{v.label}</span>
+                </button>
+              ))}
+            </div>
+            <a className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1" href="/projects/new">
+              <i className="bi bi-plus-lg" />
+              <span>New Project</span>
+            </a>
           </div>
         </div>
 

@@ -9,4 +9,18 @@ export default defineConfig({
   output: 'server',
   adapter: vercel(),
   server: { port: 4321 },
+  vite: {
+    server: {
+      proxy: {
+        '/api': {
+          target: 'http://localhost:4000',
+          changeOrigin: true,
+        },
+        '/health': {
+          target: 'http://localhost:4000',
+          changeOrigin: true,
+        },
+      },
+    },
+  },
 });

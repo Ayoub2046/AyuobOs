@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
 import { ToastProvider } from '../ui/Toast';
+import { useAuthOptional } from '../../hooks/useAuth';
 
 interface AppShellProps {
   title: string;
@@ -13,15 +14,9 @@ interface AppShellProps {
 }
 
 export default function AppShell({ title, subtitle, breadcrumbs, actions, hideHeader = false, children }: AppShellProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const auth = useAuthOptional();
+  const collapsed = auth?.settings?.ui_preferences?.sidebar_collapsed === true;
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  useEffect(() => {
-    try { setCollapsed(localStorage.getItem('ayuob.sidebar.collapsed') === 'true'); } catch { /* ignore */ }
-    function onSidebar(e: Event) { setCollapsed((e as CustomEvent<boolean>).detail); }
-    window.addEventListener('ayuob:sidebar', onSidebar);
-    return () => window.removeEventListener('ayuob:sidebar', onSidebar);
-  }, []);
 
   return (
     <ToastProvider>

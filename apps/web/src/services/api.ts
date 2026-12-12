@@ -50,7 +50,11 @@ export async function apiFetchEnvelope<T>(path: string, init: { method?: string;
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch (err) {
-    throw new ApiError(err instanceof Error ? err.message : 'Network error', 'NETWORK_ERROR', 0);
+    const raw = err instanceof Error ? err.message : 'Network error';
+    const friendly = /failed to fetch|networkerror|load failed/i.test(raw)
+      ? `Cannot connect to the API server (${API_URL}). Make sure the backend is running with "npm run dev" or "npm run dev:api".`
+      : raw;
+    throw new ApiError(friendly, 'NETWORK_ERROR', 0);
   }
 
   let envelope: ApiEnvelope<T>;

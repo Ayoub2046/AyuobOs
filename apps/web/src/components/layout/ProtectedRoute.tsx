@@ -3,21 +3,19 @@ import { AuthProvider, useAuth } from '../../hooks/useAuth';
 import LoadingSkeleton from '../ui/LoadingSkeleton';
 
 /**
- * Client-side route guard. Server-side authorization is enforced by Supabase
- * RLS policies and the Express API (which derives identity from the verified
- * JWT). This guard protects Astro's statically delivered pages from being
- * viewed by unauthenticated visitors. It also provides the single shared auth
- * context used by the rest of the page.
+ * Client-side route guard. Server-side authorization and strict per-user data
+ * isolation are enforced by Supabase RLS and the Express API (req.userId from
+ * the verified JWT). Set ownerOnly to restrict Super Admin management pages.
  */
-export default function ProtectedRoute({ children }: { children: ReactNode }) {
+export default function ProtectedRoute({ children, ownerOnly = false }: { children: ReactNode; ownerOnly?: boolean }) {
   return (
     <AuthProvider>
-      <Guard>{children}</Guard>
+      <Guard ownerOnly={ownerOnly}>{children}</Guard>
     </AuthProvider>
   );
 }
 
-function Guard({ children }: { children: ReactNode }) {
+function Guard({ children, ownerOnly }: { children: ReactNode; ownerOnly: boolean }) {
   const { session, profile, loading, profileLoading, error, supabaseConfigured, refreshProfile } = useAuth();
 
   useEffect(() => {
@@ -25,10 +23,10 @@ function Guard({ children }: { children: ReactNode }) {
     if (!session) {
       const next = encodeURIComponent(window.location.pathname + window.location.search);
       window.location.replace(`/login?next=${next}`);
-    } else if (profile && profile.is_owner !== true) {
-      window.location.replace('/unauthorized');
+    } else if (ownerOnly && profile && profile.is_owner !== true) {
+      window.location.replace('/dashboard');
     }
-  }, [loading, session, profile, supabaseConfigured]);
+  }, [loading, session, profile, supabaseConfigured, ownerOnly]);
 
   if (!supabaseConfigured) {
     return (
@@ -58,7 +56,10 @@ function Guard({ children }: { children: ReactNode }) {
       <div className="auth-shell">
         <div className="card-ayuob auth-card p-4">
           <div className="auth-brand"><span className="brand-mark">A</span> AYUOB OS</div>
-          <div className="alert alert-danger"><strong>Could not load your account.</strong><div className="small mt-1">{error}</div></div>
+          <div className="alert alert-danger">
+            <strong>Could not load your account.</strong>
+            <div className="small mt-1">{error}</div>
+          </div>
           <div className="d-flex gap-2">
             <button type="button" className="btn btn-primary-ayuob flex-grow-1" onClick={() => void refreshProfile()}>Retry</button>
             <button type="button" className="btn btn-outline-secondary" onClick={() => window.location.replace('/login')}>Login</button>
@@ -68,7 +69,8 @@ function Guard({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!session || !profile || profile.is_owner !== true) return null;
+  if (!session || !profile) return null;
+  if (ownerOnly && profile.is_owner !== true) return null;
 
   return <>{children}</>;
 }

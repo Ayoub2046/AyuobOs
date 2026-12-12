@@ -1,13 +1,24 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import ResourceManager, { type Field, type Column } from '../../components/ui/ResourceManager';
-import { useApiData } from '../../hooks/useApi';
-import StatCard from '../../components/ui/StatCard';
+import { useAuth } from '../../hooks/useAuth';
+import { useApiList } from '../../hooks/useApi';
+import { api } from '../../services/api';
+import PastelStatCard from '../../components/ui/PastelStatCard';
 import ProgressBar from '../../components/ui/ProgressBar';
+import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
+import EmptyState from '../../components/ui/EmptyState';
+import Modal from '../../components/ui/Modal';
+import { MultiLineChart } from '../../components/charts';
+import { useToast } from '../../components/ui/Toast';
 import type { Course, LearningPath, LearningSession, Skill } from '../../types';
 
-const categories = ['Machine Learning', 'Deep Learning', 'Natural Language Processing', 'Python', 'Data Science', 'Software Engineering', 'Full-Stack Development', 'Research Methodology', 'Entrepreneurship', 'Graphic and UI/UX Design'];
+const categories = [
+  'Machine Learning', 'Deep Learning', 'Natural Language Processing', 'Python',
+  'Data Science', 'Software Engineering', 'Full-Stack Development',
+  'Research Methodology', 'Entrepreneurship', 'Graphic and UI/UX Design',
+];
 const statuses = ['Not Started', 'In Progress', 'Completed'];
 
 const pathFields: Field[] = [
@@ -55,13 +66,16 @@ const pathColumns: Column[] = [
 ];
 const courseColumns: Column[] = [
   { key: 'title', label: 'Course', render: (r: Course) => <span className="fw-semibold small">{r.title}</span> },
-  { key: 'provider', label: 'Provider' }, { key: 'category', label: 'Category' }, { key: 'status', label: 'Status' },
+  { key: 'provider', label: 'Provider' },
+  { key: 'category', label: 'Category' },
+  { key: 'status', label: 'Status' },
   { key: 'hours_completed', label: 'Hours', render: (r: Course) => `${r.hours_completed} / ${r.hours_total}` },
 ];
 const sessionColumns: Column[] = [
   { key: 'title', label: 'Session', render: (r: LearningSession) => <span className="fw-semibold small">{r.title}</span> },
   { key: 'session_date', label: 'Date', render: (r: LearningSession) => new Date(r.session_date).toLocaleDateString() },
-  { key: 'duration_minutes', label: 'Minutes' }, { key: 'notes', label: 'Notes' },
+  { key: 'duration_minutes', label: 'Minutes' },
+  { key: 'notes', label: 'Notes' },
 ];
 const skillColumns: Column[] = [
   { key: 'name', label: 'Skill', render: (r: Skill) => <span className="fw-semibold small">{r.name}</span> },
@@ -69,27 +83,781 @@ const skillColumns: Column[] = [
   { key: 'level', label: 'Level', render: (r: Skill) => <div style={{ minWidth: 120 }}><ProgressBar value={Number(r.level)} label={`${r.level} / ${r.target_level}`} /></div> },
 ];
 
-export default function LearningPage() {
-  const [tab, setTab] = useState<'paths' | 'courses' | 'sessions' | 'skills'>('paths');
-  const stats = useApiData<{ stats: { learning_minutes: number; focus_sessions: number } }>('/api/analytics/summary');
+function pathVisual(category: string): { icon: string; color: string; bg: string; bar: string } {
+  const c = (category || '').toLowerCase();
+  if (c.includes('python')) return { icon: 'bi-filetype-py', color: '#2563eb', bg: 'rgba(37,99,235,0.12)', bar: '#22c55e' };
+  if (c.includes('machine') || c.includes('deep') || c.includes('nlp')) return { icon: 'bi-cpu-fill', color: '#0c2444', bg: 'rgba(12,36,68,0.1)', bar: '#22c55e' };
+  if (c.includes('data')) return { icon: 'bi-bar-chart-line-fill', color: '#0284c7', bg: 'rgba(2,132,199,0.12)', bar: '#f59e0b' };
+  if (c.includes('design')) return { icon: 'bi-palette-fill', color: '#7c3aed', bg: 'rgba(124,58,237,0.12)', bar: '#8b5cf6' };
+  return { icon: 'bi-diagram-3-fill', color: '#2563eb', bg: 'rgba(59,130,246,0.12)', bar: '#3b82f6' };
+}
 
+function courseCover(category: string): { gradient: string; icon: string } {
+  const c = (category || '').toLowerCase();
+  if (c.includes('machine') || c.includes('deep') || c.includes('python')) {
+    return { gradient: 'linear-gradient(135deg, #061830 0%, #0d3b66 60%, #1d70a2 100%)', icon: 'bi-cpu-fill' };
+  }
+  if (c.includes('full-stack') || c.includes('software')) {
+    return { gradient: 'linear-gradient(135deg, #0c1b33 0%, #14366e 60%, #0ea5e9 100%)', icon: 'bi-code-slash' };
+  }
+  if (c.includes('data')) {
+    return { gradient: 'linear-gradient(135deg, #102a5c 0%, #1d4ed8 60%, #3b82f6 100%)', icon: 'bi-database-fill' };
+  }
+  return { gradient: 'linear-gradient(135deg, #0b2447 0%, #19376d 60%, #576cbc 100%)', icon: 'bi-mortarboard-fill' };
+}
+
+function skillBarColor(index: number): string {
+  const palette = ['#22c55e', '#2563eb', '#7c3aed', '#f59e0b', '#0ea5e9'];
+  return palette[index % palette.length];
+}
+
+function computeStreak(sessions: LearningSession[]): number {
+  if (!sessions.length) return 0;
+  const days = new Set(sessions.map((s) => s.session_date.slice(0, 10)));
+  let streak = 0;
+  const d = new Date();
+  for (let i = 0; i < 365; i += 1) {
+    const key = d.toISOString().slice(0, 10);
+    if (days.has(key)) {
+      streak += 1;
+      d.setDate(d.getDate() - 1);
+    } else if (i === 0) {
+      // Allow streak to stay alive if user hasn't studied yet today
+      d.setDate(d.getDate() - 1);
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+function timeAgo(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.max(0, Math.floor(diff / 60000));
+  if (mins < 60) return `${mins || 1}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
+type Tab = 'overview' | 'paths' | 'courses' | 'sessions' | 'skills';
+
+export default function LearningPage() {
   return (
     <ProtectedRoute>
-      <AppShell title="Learning" subtitle="Learning paths, courses, study sessions and skills" breadcrumbs={['Learning']}>
-        <div className="row g-3 mb-3">
-          <div className="col-6 col-lg-3"><StatCard label="Study hours (30d)" value={((stats.data?.stats?.learning_minutes ?? 0) / 60).toFixed(1)} icon="bi-clock-history" /></div>
-          <div className="col-6 col-lg-3"><StatCard label="Focus sessions (30d)" value={stats.data?.stats?.focus_sessions ?? 0} icon="bi-stopwatch" /></div>
-          <div className="col-6 col-lg-3"><StatCard label="Tracked categories" value={categories.length} icon="bi-collection" /></div>
-          <div className="col-6 col-lg-3"><StatCard label="Daily time available" value="~2h" icon="bi-calendar2-week" hint="From your owner profile" /></div>
-        </div>
-        <ul className="nav nav-tabs border-ayuob mb-3">{([['paths', 'Learning paths'], ['courses', 'Courses'], ['sessions', 'Study sessions'], ['skills', 'Skills']] as const).map(([key, label]) => (
-          <li className="nav-item" key={key}><button className={`nav-link ${tab === key ? 'active' : ''}`} onClick={() => setTab(key)}>{label}</button></li>
-        ))}</ul>
-        {tab === 'paths' && <ResourceManager<LearningPath> title="Learning paths" path="/api/learning/paths" fields={pathFields} columns={pathColumns} query={{ page_size: 100 }} icon="bi-signpost-split-fill" />}
-        {tab === 'courses' && <ResourceManager<Course> title="Courses" path="/api/learning/courses" fields={courseFields} columns={courseColumns} query={{ page_size: 100 }} icon="bi-mortarboard" />}
-        {tab === 'sessions' && <ResourceManager<LearningSession> title="Study sessions" path="/api/learning/sessions" fields={sessionFields} columns={sessionColumns} query={{ page_size: 100, sort: 'session_date', dir: 'desc' }} icon="bi-journal-text" initial={{ session_date: new Date().toISOString().slice(0, 10) }} />}
-        {tab === 'skills' && <ResourceManager<Skill> title="Skills" path="/api/learning/skills" fields={skillFields} columns={skillColumns} query={{ page_size: 100 }} icon="bi-bar-chart-steps" />}
-      </AppShell>
+      <LearningPageContent />
     </ProtectedRoute>
+  );
+}
+
+function LearningPageContent() {
+  const { profile } = useAuth();
+  const toast = useToast();
+  const [tab, setTab] = useState<Tab>('overview');
+  const [rangeDays, setRangeDays] = useState<7 | 14 | 30>(30);
+  const [sessionModal, setSessionModal] = useState<{ open: boolean; pathId: string; title: string; duration: number; notes: string }>({
+    open: false,
+    pathId: '',
+    title: '',
+    duration: 45,
+    notes: '',
+  });
+  const [savingSession, setSavingSession] = useState(false);
+
+  const paths = useApiList<LearningPath>('/api/learning/paths', { page_size: 100 });
+  const courses = useApiList<Course>('/api/learning/courses', { page_size: 100 });
+  const sessions = useApiList<LearningSession>('/api/learning/sessions', { page_size: 200, sort: 'session_date', dir: 'desc' });
+  const skills = useApiList<Skill>('/api/learning/skills', { page_size: 100 });
+
+  const firstName = profile?.full_name?.split(' ')[0] || 'there';
+
+  function reloadAll() {
+    void Promise.all([paths.reload(), courses.reload(), sessions.reload(), skills.reload()]);
+  }
+
+  const metrics = useMemo(() => {
+    const totalCourses = courses.items.length;
+    const completedCourses = courses.items.filter((c) => c.status === 'Completed' || Number(c.progress) >= 100).length;
+    const totalMinutes = sessions.items.reduce((sum, s) => sum + Number(s.duration_minutes || 0), 0);
+    const totalHours = Math.round((totalMinutes / 60) * 10) / 10;
+
+    const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+    const weekHours = Math.round((sessions.items.filter((s) => s.session_date >= weekAgo).reduce((sum, s) => sum + Number(s.duration_minutes || 0), 0) / 60) * 10) / 10;
+
+    const progressSource = courses.items.length ? courses.items.map((c) => Number(c.progress || 0)) : paths.items.map((p) => Number(p.progress || 0));
+    const avgProgress = progressSource.length
+      ? Math.round(progressSource.reduce((a, b) => a + b, 0) / progressSource.length)
+      : 0;
+
+    const monthPrefix = new Date().toISOString().slice(0, 7);
+    const addedCoursesMonth = courses.items.filter((c) => c.created_at?.slice(0, 7) === monthPrefix).length;
+    const completedCoursesMonth = courses.items.filter((c) => c.completed_at?.slice(0, 7) === monthPrefix).length;
+    const streak = computeStreak(sessions.items);
+
+    return { totalCourses, completedCourses, totalHours, weekHours, avgProgress, addedCoursesMonth, completedCoursesMonth, streak };
+  }, [courses.items, paths.items, sessions.items]);
+
+  const analyticsSeries = useMemo(() => {
+    const count = rangeDays;
+    const step = count === 30 ? 5 : count === 14 ? 2 : 1;
+    const keys = Array.from({ length: count }, (_, i) => {
+      const d = new Date();
+      d.setUTCDate(d.getUTCDate() - (count - 1 - i));
+      return d.toISOString().slice(0, 10);
+    });
+    const buckets = keys.filter((_, idx) => idx % step === 0 || idx === keys.length - 1);
+    const labels = buckets.map((k) =>
+      new Date(`${k}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+    );
+    const studyHours = buckets.map((k, idx) => {
+      const prev = idx === 0 ? k : buckets[idx - 1];
+      const mins = sessions.items
+        .filter((s) => (step === 1 ? s.session_date.slice(0, 10) === k : s.session_date.slice(0, 10) > prev && s.session_date.slice(0, 10) <= k))
+        .reduce((sum, s) => sum + Number(s.duration_minutes || 0), 0);
+      return Math.round((mins / 60) * 10) / 10;
+    });
+    const sessionCounts = buckets.map((k, idx) => {
+      const prev = idx === 0 ? k : buckets[idx - 1];
+      return sessions.items.filter((s) => (step === 1 ? s.session_date.slice(0, 10) === k : s.session_date.slice(0, 10) > prev && s.session_date.slice(0, 10) <= k)).length;
+    });
+    return { labels, studyHours, sessionCounts };
+  }, [sessions.items, rangeDays]);
+
+  const recentFeed = useMemo(() => {
+    const items: { id: string; icon: string; badgeClass: string; text: string; date: string }[] = [];
+    for (const s of sessions.items.slice(0, 5)) {
+      items.push({
+        id: `s-${s.id}`,
+        icon: 'bi-check-circle-fill',
+        badgeClass: 'bg-success-subtle text-success',
+        text: `Studied: ${s.title} (${s.duration_minutes} min)`,
+        date: s.created_at || s.session_date,
+      });
+    }
+    for (const c of courses.items.slice(0, 5)) {
+      items.push({
+        id: `c-${c.id}`,
+        icon: c.status === 'Completed' ? 'bi-patch-check-fill' : 'bi-play-circle-fill',
+        badgeClass: c.status === 'Completed' ? 'bg-success-subtle text-success' : 'bg-primary-subtle text-primary',
+        text: `${c.status === 'Completed' ? 'Completed' : 'Started'}: ${c.title}`,
+        date: c.updated_at || c.created_at,
+      });
+    }
+    return items.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
+  }, [sessions.items, courses.items]);
+
+  async function saveQuickSession(e: React.FormEvent) {
+    e.preventDefault();
+    if (!sessionModal.title.trim()) {
+      toast.error('Please enter a session title');
+      return;
+    }
+    try {
+      setSavingSession(true);
+      await api.post('/api/learning/sessions', {
+        title: sessionModal.title.trim(),
+        learning_path_id: sessionModal.pathId || null,
+        session_date: new Date().toISOString().slice(0, 10),
+        duration_minutes: Math.max(1, Number(sessionModal.duration) || 30),
+        notes: sessionModal.notes || null,
+      });
+      toast.success('Study session logged');
+      setSessionModal({ open: false, pathId: '', title: '', duration: 45, notes: '' });
+      reloadAll();
+    } catch (err) {
+      toast.error('Could not log study session', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingSession(false);
+    }
+  }
+
+  return (
+    <AppShell title="Learning" subtitle="Learning paths, courses, study sessions and skills" breadcrumbs={['Learning']} hideHeader>
+        {/* Top Dark Hero Banner */}
+        <div className="hero-banner-dark mb-4">
+          <svg className="hero-banner-art" viewBox="0 0 380 140" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+            <defs>
+              <radialGradient id="learn-glow" cx="72%" cy="38%" r="55%">
+                <stop offset="0%" stopColor="#97f827" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <rect width="380" height="140" fill="url(#learn-glow)" />
+            <path d="M120 140 C 190 40, 270 110, 380 20 L380 140 Z" fill="#97f827" opacity="0.16" />
+            <rect x="238" y="34" width="110" height="68" rx="8" fill="#0f172a" stroke="#38bdf8" strokeOpacity="0.4" strokeWidth="2" />
+            <rect x="246" y="42" width="94" height="50" rx="4" fill="#1e293b" />
+            <rect x="220" y="102" width="146" height="8" rx="4" fill="#94a3b8" opacity="0.55" />
+          </svg>
+
+          <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 position-relative" style={{ zIndex: 1 }}>
+            <div className="d-flex align-items-center gap-3">
+              <span
+                className="rounded-4 d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                style={{ width: 62, height: 62, background: 'rgba(56, 189, 248, 0.16)', border: '1px solid rgba(151, 248, 39, 0.35)', fontSize: '1.8rem', color: '#97f827' }}
+              >
+                <i className="bi bi-mortarboard-fill" />
+              </span>
+              <div>
+                <h1 className="fw-bold mb-1" style={{ fontSize: '1.5rem' }}>
+                  Keep Learning, <span style={{ color: '#97f827' }}>{firstName}!</span> <span aria-hidden="true">👋</span>
+                </h1>
+                <p className="mb-1" style={{ color: 'rgba(255,255,255,0.82)', fontSize: '0.88rem' }}>
+                  Invest in your skills today, build a greater future tomorrow.
+                </p>
+                <div className="fst-italic" style={{ color: 'rgba(255,255,255,0.68)', fontSize: '0.78rem' }}>
+                  “Knowledge is the key to innovation.”
+                </div>
+              </div>
+            </div>
+
+            <div className="d-flex flex-wrap gap-2">
+              <div className="view-switcher" style={{ background: 'rgba(255,255,255,0.1)', borderColor: 'rgba(255,255,255,0.16)' }} role="group" aria-label="Learning sections">
+                {([
+                  ['overview', 'Overview'],
+                  ['paths', 'Paths'],
+                  ['courses', 'Courses'],
+                  ['sessions', 'Sessions'],
+                  ['skills', 'Skills'],
+                ] as [Tab, string][]).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`view-switcher-btn ${tab === key ? 'active' : ''}`}
+                    style={tab === key ? { background: '#97f827', color: '#08172b' } : { color: '#e2e8f0' }}
+                    onClick={() => setTab(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 4 Pastel KPI Cards */}
+        <div className="row g-3 mb-4">
+          <div className="col-6 col-xl-3">
+            <PastelStatCard
+              variant="blue"
+              icon="bi-book-fill"
+              value={courses.loading ? '…' : metrics.totalCourses}
+              label="Total Courses"
+              badge={`↑ +${metrics.addedCoursesMonth}`}
+            />
+          </div>
+          <div className="col-6 col-xl-3">
+            <PastelStatCard
+              variant="green"
+              icon="bi-check-lg"
+              value={courses.loading ? '…' : metrics.completedCourses}
+              label="Completed"
+              badge={`↑ +${metrics.completedCoursesMonth}`}
+            />
+          </div>
+          <div className="col-6 col-xl-3">
+            <PastelStatCard
+              variant="purple"
+              icon="bi-clock-fill"
+              value={sessions.loading ? '…' : `${metrics.totalHours}h`}
+              label="Study Hours"
+              badge={`↑ +${metrics.weekHours}h`}
+            />
+          </div>
+          <div className="col-6 col-xl-3">
+            <PastelStatCard
+              variant="amber"
+              icon="bi-star-fill"
+              value={courses.loading && paths.loading ? '…' : `${metrics.avgProgress}%`}
+              label="Learning Progress"
+              badge={`${paths.items.length} paths`}
+            />
+          </div>
+        </div>
+
+        {tab === 'overview' ? (
+          <>
+            {/* Row 3: My Learning Paths + Skills Progress */}
+            <div className="row g-3 mb-3 align-items-stretch">
+              <div className="col-12 col-xl-9">
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <h3 className="dash-card-title">
+                      <i className="bi bi-book-half text-primary" />
+                      My Learning Paths
+                    </h3>
+                    <button type="button" className="btn btn-link btn-sm dash-link p-0 text-decoration-none" onClick={() => setTab('paths')}>
+                      View All →
+                    </button>
+                  </div>
+
+                  {paths.loading ? (
+                    <LoadingSkeleton cards={4} />
+                  ) : paths.items.length === 0 ? (
+                    <EmptyState
+                      icon="bi-signpost-split"
+                      title="No learning paths yet"
+                      message="Create structured learning tracks for AI, Python, or Full-Stack development."
+                      action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setTab('paths')}>Add Learning Path</button>}
+                    />
+                  ) : (
+                    <div className="row g-3">
+                      {paths.items.slice(0, 4).map((p, idx) => {
+                        const vis = pathVisual(p.category);
+                        const pct = Math.round(Number(p.progress) || 0);
+                        const linkedCourses = courses.items.filter((c) => c.learning_path_id === p.id).length;
+                        return (
+                          <div className="col-12 col-sm-6 col-xl-3" key={p.id}>
+                            <div className={`learning-path-card ${idx === 0 ? 'featured' : ''}`}>
+                              <div className="d-flex justify-content-end mb-1">
+                                {pct >= 75 ? (
+                                  <i className="bi bi-check-circle-fill text-success" />
+                                ) : (
+                                  <i className="bi bi-lightning-charge-fill text-muted-ayuob opacity-50" />
+                                )}
+                              </div>
+                              <span
+                                className="rounded-4 d-inline-flex align-items-center justify-content-center mx-auto mb-2"
+                                style={{ width: 48, height: 48, background: vis.bg, color: vis.color, fontSize: '1.45rem' }}
+                              >
+                                <i className={`bi ${vis.icon}`} />
+                              </span>
+                              <div className="fw-bold mb-1" style={{ fontSize: '0.88rem' }}>{p.title}</div>
+                              <p className="text-muted-ayuob mb-3" style={{ fontSize: '0.73rem', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', minHeight: 34 }}>
+                                {p.description || p.category}
+                              </p>
+
+                              <div className="mt-auto text-start">
+                                <div className="d-flex align-items-center gap-2 mb-1">
+                                  <div className="progress flex-grow-1" style={{ height: 6 }}>
+                                    <div className="progress-bar" style={{ width: `${pct}%`, backgroundColor: vis.bar }} />
+                                  </div>
+                                  <strong style={{ fontSize: '0.74rem' }}>{pct}%</strong>
+                                </div>
+                                <div className="text-muted-ayuob mb-3" style={{ fontSize: '0.7rem' }}>
+                                  {linkedCourses > 0 ? `${linkedCourses} course(s)` : p.status}
+                                </div>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary-ayuob btn-sm w-100 rounded-3 fw-semibold"
+                                  onClick={() => setSessionModal({ open: true, pathId: p.id, title: `${p.title} study session`, duration: 45, notes: '' })}
+                                >
+                                  Continue Learning →
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="col-12 col-xl-3">
+                <div className="dash-card d-flex flex-column">
+                  <div className="dash-card-head">
+                    <h3 className="dash-card-title">
+                      <i className="bi bi-bar-chart-steps text-primary" />
+                      Skills Progress
+                    </h3>
+                    <button type="button" className="btn btn-link btn-sm dash-link p-0 text-decoration-none" onClick={() => setTab('skills')}>
+                      View All →
+                    </button>
+                  </div>
+
+                  {skills.loading ? (
+                    <LoadingSkeleton rows={5} />
+                  ) : skills.items.length === 0 ? (
+                    <EmptyState
+                      icon="bi-bar-chart-steps"
+                      title="No skills tracked"
+                      message="Assess your skill levels and targets."
+                      action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setTab('skills')}>Add Skill</button>}
+                    />
+                  ) : (
+                    <div className="d-flex flex-column gap-3">
+                      {skills.items.slice(0, 5).map((sk, idx) => {
+                        const lvl = Math.min(100, Math.max(0, Math.round(Number(sk.level) || 0)));
+                        const bar = skillBarColor(idx);
+                        return (
+                          <div key={sk.id} className="d-flex align-items-center gap-2">
+                            <span
+                              className="rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                              style={{ width: 28, height: 28, background: `${bar}20`, color: bar, fontSize: '0.82rem' }}
+                            >
+                              <i className="bi bi-stars" />
+                            </span>
+                            <div className="flex-grow-1 min-w-0">
+                              <div className="d-flex justify-content-between align-items-center mb-1">
+                                <span className="small fw-semibold text-truncate">{sk.name}</span>
+                                <span className="small fw-bold ms-2" style={{ fontSize: '0.74rem' }}>{lvl}%</span>
+                              </div>
+                              <div className="progress" style={{ height: 6 }}>
+                                <div className="progress-bar" style={{ width: `${lvl}%`, backgroundColor: bar }} />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Row 4: My Courses + Learning Analytics + Streak/Quick Actions */}
+            <div className="row g-3 mb-3 align-items-stretch">
+              <div className="col-12 col-xl-9">
+                <div className="row g-3 h-100">
+                  <div className="col-12 col-lg-7">
+                    <div className="dash-card">
+                      <div className="dash-card-head">
+                        <h3 className="dash-card-title">
+                          <i className="bi bi-play-circle-fill text-primary" />
+                          My Courses
+                        </h3>
+                        <button type="button" className="btn btn-link btn-sm dash-link p-0 text-decoration-none" onClick={() => setTab('courses')}>
+                          View All →
+                        </button>
+                      </div>
+
+                      {courses.loading ? (
+                        <LoadingSkeleton cards={3} />
+                      ) : courses.items.length === 0 ? (
+                        <EmptyState
+                          icon="bi-mortarboard"
+                          title="No courses yet"
+                          message="Add your current courses and certifications."
+                          action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setTab('courses')}>Add Course</button>}
+                        />
+                      ) : (
+                        <div className="row g-2">
+                          {courses.items.slice(0, 3).map((c) => {
+                            const cov = courseCover(c.category);
+                            const pct = Math.round(Number(c.progress) || 0);
+                            const remainingHours = Math.max(0, Math.round((Number(c.hours_total || 0) - Number(c.hours_completed || 0)) * 10) / 10);
+                            const badgeStyle = c.status === 'Completed'
+                              ? { background: '#97f827', color: '#08172b' }
+                              : c.status === 'In Progress'
+                                ? { background: '#22c55e', color: '#fff' }
+                                : { background: '#e2e8f0', color: '#1e293b' };
+                            return (
+                              <div className="col-12 col-md-4" key={c.id}>
+                                <div className="course-card-v2">
+                                  <div className="course-cover-v2" style={{ background: cov.gradient }}>
+                                    <i className={`bi ${cov.icon}`} style={{ fontSize: '1.9rem', color: '#38bdf8', opacity: 0.9 }} />
+                                    <span
+                                      className="position-absolute badge rounded-pill fw-semibold"
+                                      style={{ right: 8, bottom: 8, fontSize: '0.62rem', ...badgeStyle }}
+                                    >
+                                      {c.status}
+                                    </span>
+                                  </div>
+                                  <div className="fw-bold small mb-2" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', minHeight: 36 }}>
+                                    {c.title}
+                                  </div>
+                                  <div className="mt-auto">
+                                    <div className="d-flex align-items-center gap-2 mb-2">
+                                      <div className="progress flex-grow-1" style={{ height: 5 }}>
+                                        <div className="progress-bar" style={{ width: `${pct}%`, backgroundColor: '#22c55e' }} />
+                                      </div>
+                                      <span className="fw-semibold" style={{ fontSize: '0.68rem' }}>{pct}%</span>
+                                    </div>
+                                    <div className="d-flex align-items-center justify-content-between pt-2 border-top border-ayuob text-muted-ayuob" style={{ fontSize: '0.68rem' }}>
+                                      <span>
+                                        {c.status === 'Completed' ? (
+                                          <><i className="bi bi-check-circle-fill text-success me-1" />Completed</>
+                                        ) : remainingHours > 0 ? (
+                                          <><i className="bi bi-clock me-1" />{remainingHours}h left</>
+                                        ) : (
+                                          <><i className="bi bi-play-fill me-1" />Start Course</>
+                                        )}
+                                      </span>
+                                      {c.url ? (
+                                        <a href={c.url} target="_blank" rel="noreferrer noopener" className="text-reset" aria-label={`Open ${c.title}`}>
+                                          <i className="bi bi-arrow-right" />
+                                        </a>
+                                      ) : (
+                                        <button type="button" className="btn btn-sm p-0 border-0 text-reset" onClick={() => setTab('courses')} aria-label={`Manage ${c.title}`}>
+                                          <i className="bi bi-arrow-right" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="col-12 col-lg-5">
+                    <div className="dash-card">
+                      <div className="dash-card-head">
+                        <h3 className="dash-card-title">
+                          <i className="bi bi-bar-chart-fill text-primary" />
+                          Learning Analytics
+                        </h3>
+                        <select
+                          className="form-select form-select-sm w-auto rounded-pill px-3"
+                          aria-label="Analytics range"
+                          value={rangeDays}
+                          onChange={(e) => setRangeDays(Number(e.target.value) as 7 | 14 | 30)}
+                        >
+                          <option value={30}>Last 30 Days</option>
+                          <option value={14}>Last 14 Days</option>
+                          <option value={7}>Last 7 Days</option>
+                        </select>
+                      </div>
+                      <MultiLineChart
+                        labels={analyticsSeries.labels}
+                        series={[
+                          { label: 'Study Hours', values: analyticsSeries.studyHours, color: '#2563eb', fill: true },
+                          { label: 'Sessions', values: analyticsSeries.sessionCounts, color: '#22c55e', fill: true },
+                        ]}
+                        height={200}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="col-12 col-xl-3 d-flex flex-column gap-3">
+                {/* My Streak */}
+                <div className="dash-card">
+                  <div className="dash-card-head mb-2">
+                    <h3 className="dash-card-title">
+                      <i className="bi bi-fire text-warning" />
+                      My Streak
+                    </h3>
+                  </div>
+                  <div className="d-flex align-items-center justify-content-center gap-3 py-1">
+                    <span
+                      className="rounded-circle d-inline-flex align-items-center justify-content-center"
+                      style={{ width: 54, height: 54, background: 'rgba(245, 158, 11, 0.14)', color: '#f97316', fontSize: '1.8rem' }}
+                    >
+                      <i className="bi bi-fire" />
+                    </span>
+                    <div>
+                      <div className="fw-bold" style={{ fontSize: '1.7rem', lineHeight: 1 }}>{metrics.streak}</div>
+                      <div className="small text-muted-ayuob fw-semibold">Days</div>
+                    </div>
+                  </div>
+                  <div className="text-center mt-2">
+                    <span className="badge rounded-pill px-3 py-1 fw-semibold" style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#b45309', fontSize: '0.72rem' }}>
+                      {metrics.streak > 0 ? 'Keep going! 🔥' : 'Log a session today! 🔥'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Quick Actions */}
+                <div className="dash-card">
+                  <div className="dash-card-head mb-2">
+                    <h3 className="dash-card-title">
+                      <i className="bi bi-lightning-charge-fill text-warning" />
+                      Quick Actions
+                    </h3>
+                  </div>
+                  <div className="row g-2">
+                    <div className="col-6">
+                      <button type="button" className="cal-quick-tile" onClick={() => setTab('courses')}>
+                        <i className="bi bi-book text-primary fs-5" />
+                        <span>Browse Courses</span>
+                      </button>
+                    </div>
+                    <div className="col-6">
+                      <button
+                        type="button"
+                        className="cal-quick-tile"
+                        onClick={() => setSessionModal({ open: true, pathId: '', title: '', duration: 45, notes: '' })}
+                      >
+                        <i className="bi bi-clock-history text-success fs-5" />
+                        <span>Log Session</span>
+                      </button>
+                    </div>
+                    <div className="col-6">
+                      <a href="/notes?new=1" className="cal-quick-tile">
+                        <i className="bi bi-journal-plus text-purple fs-5" />
+                        <span>Take Notes</span>
+                      </a>
+                    </div>
+                    <div className="col-6">
+                      <a href="/goals?new=1" className="cal-quick-tile">
+                        <i className="bi bi-bullseye text-warning fs-5" />
+                        <span>Learning Goal</span>
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Row 5: Recent Activity + Achieve More Promo Banner */}
+            <div className="row g-3">
+              <div className="col-12 col-xl-8">
+                <div className="dash-card">
+                  <div className="dash-card-head">
+                    <h3 className="dash-card-title">
+                      <i className="bi bi-clock-history text-primary" />
+                      Recent Activity
+                    </h3>
+                    <button type="button" className="btn btn-link btn-sm dash-link p-0 text-decoration-none" onClick={() => setTab('sessions')}>
+                      View All →
+                    </button>
+                  </div>
+                  {sessions.loading && courses.loading ? (
+                    <LoadingSkeleton rows={3} />
+                  ) : recentFeed.length === 0 ? (
+                    <EmptyState icon="bi-journal-text" title="No learning activity yet" message="Log a study session or add a course to start tracking." />
+                  ) : (
+                    recentFeed.map((item) => (
+                      <div className="activity-row align-items-center" key={item.id}>
+                        <span className={`notif-ico ${item.badgeClass}`} style={{ width: 28, height: 28, fontSize: '0.8rem' }}>
+                          <i className={`bi ${item.icon}`} />
+                        </span>
+                        <div className="flex-grow-1 min-w-0">
+                          <div className="small fw-medium text-truncate">{item.text}</div>
+                        </div>
+                        <span className="notif-time">{timeAgo(item.date)}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="col-12 col-xl-4">
+                <div className="promo-dark-card h-100 d-flex flex-column justify-content-center">
+                  <svg className="promo-art" viewBox="0 0 110 100" aria-hidden="true">
+                    <circle cx="30" cy="24" r="2" fill="#97f827" opacity="0.8" />
+                    <path d="M52 26 H86 L80 56 C78 66, 60 66, 58 56 Z" fill="#f59e0b" opacity="0.55" />
+                    <rect x="64" y="64" width="10" height="14" fill="#fbbf24" opacity="0.55" />
+                    <rect x="52" y="78" width="34" height="6" rx="3" fill="#fbbf24" opacity="0.65" />
+                  </svg>
+                  <div className="position-relative" style={{ zIndex: 1 }}>
+                    <h4 className="fw-bold mb-1" style={{ fontSize: '1.08rem', color: '#fff' }}>
+                      Achieve More with <span style={{ color: '#97f827' }}>AYUOB OS</span>
+                    </h4>
+                    <p className="promo-sub mb-3">Learn. Build. Innovate.</p>
+                    <button type="button" className="btn btn-accent btn-sm rounded-pill px-3 fw-semibold" onClick={() => setTab('paths')}>
+                      Explore Resources →
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="mb-3">
+            {tab === 'paths' && (
+              <ResourceManager<LearningPath>
+                title="Learning paths"
+                path="/api/learning/paths"
+                fields={pathFields}
+                columns={pathColumns}
+                query={{ page_size: 100 }}
+                icon="bi-signpost-split-fill"
+                onChanged={reloadAll}
+              />
+            )}
+            {tab === 'courses' && (
+              <ResourceManager<Course>
+                title="Courses"
+                path="/api/learning/courses"
+                fields={courseFields}
+                columns={courseColumns}
+                query={{ page_size: 100 }}
+                icon="bi-mortarboard"
+                onChanged={reloadAll}
+              />
+            )}
+            {tab === 'sessions' && (
+              <ResourceManager<LearningSession>
+                title="Study sessions"
+                path="/api/learning/sessions"
+                fields={sessionFields}
+                columns={sessionColumns}
+                query={{ page_size: 100, sort: 'session_date', dir: 'desc' }}
+                icon="bi-journal-text"
+                initial={{ session_date: new Date().toISOString().slice(0, 10) }}
+                onChanged={reloadAll}
+              />
+            )}
+            {tab === 'skills' && (
+              <ResourceManager<Skill>
+                title="Skills"
+                path="/api/learning/skills"
+                fields={skillFields}
+                columns={skillColumns}
+                query={{ page_size: 100 }}
+                icon="bi-bar-chart-steps"
+                onChanged={reloadAll}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Quick Log Study Session Modal */}
+        <Modal
+          open={sessionModal.open}
+          onClose={() => setSessionModal((s) => ({ ...s, open: false }))}
+          title="Log study session"
+        >
+          <form onSubmit={saveQuickSession} noValidate>
+            <div className="mb-3">
+              <label className="form-label small fw-semibold" htmlFor="ls-title">Session title *</label>
+              <input
+                id="ls-title"
+                className="form-control"
+                placeholder="e.g. Deep Learning Backpropagation"
+                value={sessionModal.title}
+                onChange={(e) => setSessionModal((s) => ({ ...s, title: e.target.value }))}
+              />
+            </div>
+            <div className="row g-3 mb-3">
+              <div className="col-6">
+                <label className="form-label small fw-semibold" htmlFor="ls-path">Learning path</label>
+                <select
+                  id="ls-path"
+                  className="form-select"
+                  value={sessionModal.pathId}
+                  onChange={(e) => setSessionModal((s) => ({ ...s, pathId: e.target.value }))}
+                >
+                  <option value="">General</option>
+                  {paths.items.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                </select>
+              </div>
+              <div className="col-6">
+                <label className="form-label small fw-semibold" htmlFor="ls-dur">Duration (min)</label>
+                <input
+                  id="ls-dur"
+                  type="number"
+                  min={1}
+                  max={720}
+                  className="form-control"
+                  value={sessionModal.duration}
+                  onChange={(e) => setSessionModal((s) => ({ ...s, duration: Number(e.target.value) }))}
+                />
+              </div>
+            </div>
+            <div className="mb-4">
+              <label className="form-label small fw-semibold" htmlFor="ls-notes">Notes</label>
+              <textarea
+                id="ls-notes"
+                rows={3}
+                className="form-control"
+                value={sessionModal.notes}
+                onChange={(e) => setSessionModal((s) => ({ ...s, notes: e.target.value }))}
+              />
+            </div>
+            <div className="d-flex justify-content-end gap-2">
+              <button type="button" className="btn btn-outline-secondary" onClick={() => setSessionModal((s) => ({ ...s, open: false }))}>Cancel</button>
+              <button type="submit" className="btn btn-accent" disabled={savingSession}>{savingSession ? 'Saving…' : 'Save session'}</button>
+            </div>
+          </form>
+        </Modal>
+    </AppShell>
   );
 }

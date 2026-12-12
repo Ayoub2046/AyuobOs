@@ -50,13 +50,13 @@ export default function GlobalSearch() {
           ref={inputRef}
           type="search"
           className="form-control"
-          placeholder="Search projects, tasks, notes…"
+          placeholder="Search projects, tasks, or anything…"
           aria-label="Global search"
           value={query}
           onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
         />
-        <span className="input-group-text kbd-hint d-none d-md-flex">Ctrl K</span>
+        <span className="input-group-text kbd-hint d-none d-md-flex"><span className="kbd-badge">⌘ K</span></span>
       </div>
       {open && query.trim().length >= 2 && (
         <div className="list-group position-absolute w-100 shadow border-ayuob" style={{ zIndex: 1050, top: 'calc(100% + 6px)', borderRadius: 12, overflow: 'hidden' }}>

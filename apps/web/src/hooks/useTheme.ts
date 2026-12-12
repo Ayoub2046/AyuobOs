@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../services/api';
+import { useAuthOptional } from './useAuth';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -9,29 +10,32 @@ function resolveTheme(mode: ThemeMode): 'light' | 'dark' {
 }
 
 export function applyTheme(mode: ThemeMode): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
   const resolved = resolveTheme(mode);
   document.documentElement.setAttribute('data-bs-theme', resolved);
-  try { localStorage.setItem('ayuob.theme', resolved); } catch { /* ignore */ }
 }
 
 export function useTheme() {
-  // Start from 'light' so server-rendered markup matches the first client
-  // render; the stored preference is applied after hydration.
-  const [mode, setMode] = useState<ThemeMode>('light');
+  const auth = useAuthOptional();
+  const dbTheme = auth?.settings?.theme;
+  const [mode, setMode] = useState<ThemeMode>(dbTheme ?? 'light');
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem('ayuob.theme');
-      if (stored === 'light' || stored === 'dark') setMode(stored);
-      else if (window.matchMedia('(prefers-color-scheme: dark)').matches) setMode('dark');
-    } catch { /* ignore */ }
-  }, []);
+    if (dbTheme) {
+      setMode(dbTheme);
+      applyTheme(dbTheme);
+    }
+  }, [dbTheme]);
 
   const setTheme = useCallback((next: ThemeMode) => {
     setMode(next);
     applyTheme(next);
-    void api.patch('/api/profile/settings', { theme: next }).catch(() => undefined);
-  }, []);
+    if (auth?.updateSettings) {
+      void auth.updateSettings({ theme: next }).catch(() => undefined);
+    } else {
+      void api.patch('/api/profile/settings', { theme: next }).catch(() => undefined);
+    }
+  }, [auth]);
 
   const toggle = useCallback(() => {
     const current = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light';

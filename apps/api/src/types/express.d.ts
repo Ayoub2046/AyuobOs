@@ -4,6 +4,7 @@ declare global {
       userId: string;
       userEmail?: string | null;
       userToken?: string;
+      isOwner: boolean;
       requestId?: string;
     }
   }

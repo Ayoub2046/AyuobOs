@@ -1,15 +1,14 @@
-import { useEffect, useState } from 'react';
-import { navGroups } from './nav';
+import { useCallback, useEffect, useState } from 'react';
+import { navItems } from './nav';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import { api } from '../../services/api';
+import UserAvatar from '../ui/UserAvatar';
 
 interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
-
-const labelOverrides: Record<string, string> = { '/focus': 'Focus Timer' };
 
 function BrandLogo() {
   return (
@@ -26,28 +25,46 @@ function BrandLogo() {
 }
 
 export default function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState(false);
   const [path, setPath] = useState('');
   const [unread, setUnread] = useState(0);
-  const { profile } = useAuth();
+  const [pendingTasks, setPendingTasks] = useState(0);
+  const { profile, settings, updateSettings } = useAuth();
   const { mode, toggle } = useTheme();
+  const collapsed = settings?.ui_preferences?.sidebar_collapsed === true;
+
+  const refreshCounts = useCallback(() => {
+    void api.get<{ count: number }>('/api/notifications/unread-count')
+      .then((r) => setUnread(r.count))
+      .catch(() => undefined);
+    void api.get<{ stats?: { pending_tasks?: number } }>('/api/analytics/summary')
+      .then((r) => setPendingTasks(Number(r.stats?.pending_tasks ?? 0)))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     setPath(window.location.pathname);
-    try { setCollapsed(localStorage.getItem('ayuob.sidebar.collapsed') === 'true'); } catch { /* ignore */ }
-    void api.get<{ count: number }>('/api/notifications/unread-count').then((r) => setUnread(r.count)).catch(() => undefined);
-  }, []);
+    refreshCounts();
+    const onRefresh = () => refreshCounts();
+    window.addEventListener('ayuob:refresh-counts', onRefresh);
+    return () => window.removeEventListener('ayuob:refresh-counts', onRefresh);
+  }, [refreshCounts]);
 
-  function toggleCollapse() {
+  function toggleCollapse(e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
     const next = !collapsed;
-    setCollapsed(next);
-    try { localStorage.setItem('ayuob.sidebar.collapsed', String(next)); } catch { /* ignore */ }
-    window.dispatchEvent(new CustomEvent('ayuob:sidebar', { detail: next }));
+    void updateSettings({ ui_preferences: { sidebar_collapsed: next } }).catch(() => undefined);
   }
 
-  const items = navGroups.flatMap((group) => group.items);
-  const initials = (profile?.full_name ?? 'AO').split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || 'AO';
-  const role = profile?.professional_identity?.split(',')[0] || 'Owner';
+  const isOwner = profile?.is_owner === true;
+  const role = profile?.professional_identity?.split(',')[0] || (isOwner ? 'Super Admin' : 'Personal Workspace');
+  const visibleItems = isOwner
+    ? [
+      ...navItems.slice(0, -1),
+      { href: '/users', label: 'Users & Friends', icon: 'bi-people-fill' },
+      navItems[navItems.length - 1],
+    ]
+    : navItems;
 
   return (
     <>
@@ -65,7 +82,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
         </a>
 
         <nav className="sidebar-nav">
-          {items.map((item) => {
+          {visibleItems.map((item) => {
             const active = path === item.href || (item.href !== '/dashboard' && path.startsWith(`${item.href}/`));
             return (
               <a
@@ -73,26 +90,42 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
                 href={item.href}
                 className={`nav-link-ayuob ${active ? 'active' : ''}`}
                 aria-current={active ? 'page' : undefined}
-                title={labelOverrides[item.href] ?? item.label}
+                title={item.label}
                 onClick={onCloseMobile}
               >
                 <i className={`bi ${item.icon}`} />
-                <span className="nav-label">{labelOverrides[item.href] ?? item.label}</span>
-                {item.href === '/business' && <span className="nav-badge nav-badge-brand">JSOM TECH</span>}
-                {item.href === '/notifications' && unread > 0 && <span className="nav-badge nav-badge-count">{unread > 99 ? '99+' : unread}</span>}
+                <span className="nav-label">{item.label}</span>
+                {item.href === '/tasks' && pendingTasks > 0 && (
+                  <span className="nav-badge nav-badge-tasks">{pendingTasks > 99 ? '99+' : pendingTasks}</span>
+                )}
+                {item.href === '/business' && isOwner && <span className="nav-badge nav-badge-brand">JSOM TECH</span>}
+                {item.href === '/users' && <span className="nav-badge nav-badge-brand">Admin</span>}
+                {item.href === '/notifications' && unread > 0 && (
+                  <span className="nav-badge nav-badge-count">{unread > 99 ? '99+' : unread}</span>
+                )}
               </a>
             );
           })}
         </nav>
 
         <div className="sidebar-footer">
-          <a href="/business" className="jsom-card" aria-label="JSOM TECH workspace">
-            <span className="jsom-icon"><i className="bi bi-rocket-takeoff-fill" /></span>
-            <span>
-              <span className="jsom-title">JSOM TECH</span>
-              <span className="jsom-sub">Innovating Tomorrow</span>
-            </span>
-          </a>
+          {isOwner ? (
+            <a href="/business" className="jsom-card" aria-label="JSOM TECH workspace">
+              <span className="jsom-icon"><i className="bi bi-rocket-takeoff-fill" /></span>
+              <span>
+                <span className="jsom-title">JSOM TECH</span>
+                <span className="jsom-sub">Innovating Tomorrow</span>
+              </span>
+            </a>
+          ) : (
+            <a href="/dashboard" className="jsom-card" aria-label="Personal workspace">
+              <span className="jsom-icon"><i className="bi bi-shield-lock-fill" /></span>
+              <span>
+                <span className="jsom-title">{profile?.company || 'Private Space'}</span>
+                <span className="jsom-sub">Isolated Dashboard</span>
+              </span>
+            </a>
+          )}
 
           <div className="theme-row">
             <span className="nav-label"><i className="bi bi-moon-stars me-2" />Dark Mode</span>
@@ -101,10 +134,8 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             </div>
           </div>
 
-          <a href="/profile" className="sidebar-profile" aria-label="Open profile">
-            {profile?.avatar_url?.startsWith('http')
-              ? <img src={profile.avatar_url} alt="" className="avatar" />
-              : <span className="avatar">{initials}</span>}
+          <a href="/profile" className={`sidebar-profile ${path.startsWith('/profile') ? 'active' : ''}`} aria-label="Open profile">
+            <UserAvatar name={profile?.full_name} avatarUrl={profile?.avatar_url} className="avatar" />
             <span className="nav-label flex-grow-1 min-w-0">
               <span className="name text-truncate">{profile?.full_name ?? 'AYUOB OS Owner'}</span>
               <span className="role text-truncate">{role}</span>

@@ -2,7 +2,9 @@ import rateLimit from 'express-rate-limit';
 
 export const apiRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 400,
+  // Single-user personal OS: generous ceiling to survive normal page loads
+  // (dashboard fans out to several endpoints) and dev hot-reloads.
+  limit: 2000,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { success: false, data: null, error: { code: 'RATE_LIMITED', message: 'Too many requests. Please try again shortly.' } },

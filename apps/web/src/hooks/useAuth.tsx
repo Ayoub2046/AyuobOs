@@ -1,56 +1,155 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { getSupabase, supabaseConfigured } from '../services/supabase';
 import { api, ApiError } from '../services/api';
-import type { Profile } from '../types';
+import { setLanguage } from '../services/i18n';
+import type { Profile, UiPreferences, UserSettings } from '../types';
+
+export interface SettingsPatch {
+  theme?: 'light' | 'dark' | 'system';
+  language?: 'en' | 'so';
+  timezone?: string;
+  notification_preferences?: Record<string, boolean>;
+  ui_preferences?: UiPreferences;
+  daily_goal_minutes?: number;
+  weekly_goal_minutes?: number;
+  financial_modules_enabled?: boolean;
+  github_enabled?: boolean;
+}
 
 export interface AuthState {
   session: Session | null;
   profile: Profile | null;
+  settings: UserSettings | null;
   loading: boolean;
   profileLoading: boolean;
   error: string | null;
   supabaseConfigured: boolean;
   refreshProfile: () => Promise<void>;
+  refreshSettings: () => Promise<void>;
+  updateSettings: (patch: SettingsPatch) => Promise<UserSettings>;
   signOut: () => Promise<void>;
+}
+
+function applyUiToDom(settings: UserSettings | null) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  const mode = settings?.theme ?? 'light';
+  const resolved = mode === 'system'
+    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : mode;
+  document.documentElement.setAttribute('data-bs-theme', resolved);
+
+  const accent = settings?.ui_preferences?.accent_color || '#97f827';
+  document.documentElement.style.setProperty('--ayuob-accent', accent);
+
+  const density = settings?.ui_preferences?.density || 'comfortable';
+  document.documentElement.setAttribute('data-density', density);
+
+  setLanguage(settings?.language ?? 'en');
 }
 
 function useAuthState(): AuthState {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [settings, setSettings] = useState<UserSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const inFlightRef = useRef<Promise<void> | null>(null);
+
+  const refreshSettings = useCallback(async () => {
+    try {
+      const s = await api.get<UserSettings>('/api/profile/settings');
+      setSettings(s);
+      applyUiToDom(s);
+    } catch {
+      // Non-fatal: keep defaults if settings fail transiently
+    }
+  }, []);
 
   const loadProfile = useCallback(async () => {
-    try {
-      setProfileLoading(true);
-      const me = await api.get<Profile>('/api/profile/me');
-      setProfile(me);
-      setError(null);
-    } catch (err) {
-      setProfile(null);
-      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Failed to load profile');
-    } finally {
-      setProfileLoading(false);
-    }
+    if (inFlightRef.current) return inFlightRef.current;
+    const task = (async () => {
+      try {
+        setProfileLoading(true);
+        const [me, userSettings] = await Promise.all([
+          api.get<Profile>('/api/profile/me'),
+          api.get<UserSettings>('/api/profile/settings').catch(() => null),
+        ]);
+        setProfile(me);
+        if (userSettings) {
+          setSettings(userSettings);
+          applyUiToDom(userSettings);
+        }
+        setError(null);
+      } catch (err) {
+        setProfile(null);
+        setSettings(null);
+        setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Failed to load profile');
+      } finally {
+        setProfileLoading(false);
+        inFlightRef.current = null;
+      }
+    })();
+    inFlightRef.current = task;
+    return task;
+  }, []);
+
+  const updateSettings = useCallback(async (patch: SettingsPatch): Promise<UserSettings> => {
+    // Optimistically reflect UI changes in memory + DOM while persisting to Supabase Postgres
+    setSettings((prev) => {
+      if (!prev) return prev;
+      const next: UserSettings = {
+        ...prev,
+        ...patch,
+        notification_preferences: patch.notification_preferences
+          ? { ...prev.notification_preferences, ...patch.notification_preferences }
+          : prev.notification_preferences,
+        ui_preferences: patch.ui_preferences
+          ? { ...(prev.ui_preferences ?? {}), ...patch.ui_preferences }
+          : prev.ui_preferences,
+      };
+      applyUiToDom(next);
+      return next;
+    });
+
+    const saved = await api.patch<UserSettings>('/api/profile/settings', patch);
+    setSettings(saved);
+    applyUiToDom(saved);
+    return saved;
   }, []);
 
   useEffect(() => {
     const supabase = getSupabase();
     if (!supabase) { setLoading(false); return; }
     let mounted = true;
+    let lastUserId: string | null = null;
 
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
       setSession(data.session);
       setLoading(false);
-      if (data.session) void loadProfile();
+      if (data.session) {
+        lastUserId = data.session.user.id;
+        void loadProfile();
+      }
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, newSession) => {
+      if (!mounted) return;
       setSession(newSession);
-      if (newSession) void loadProfile(); else setProfile(null);
+      if (!newSession) {
+        lastUserId = null;
+        setProfile(null);
+        setSettings(null);
+        setError(null);
+        applyUiToDom(null);
+        return;
+      }
+      if (event === 'INITIAL_SESSION' && lastUserId === newSession.user.id) return;
+      if (event === 'TOKEN_REFRESHED' && lastUserId === newSession.user.id) return;
+      lastUserId = newSession.user.id;
+      void loadProfile();
     });
 
     return () => { mounted = false; sub.subscription.unsubscribe(); };
@@ -59,16 +158,31 @@ function useAuthState(): AuthState {
   const signOut = useCallback(async () => {
     const supabase = getSupabase();
     if (supabase) await supabase.auth.signOut();
-    setSession(null); setProfile(null);
+    setSession(null);
+    setProfile(null);
+    setSettings(null);
+    applyUiToDom(null);
     window.location.replace('/login');
   }, []);
 
-  return { session, profile, loading, profileLoading, error, supabaseConfigured, refreshProfile: loadProfile, signOut };
+  return {
+    session,
+    profile,
+    settings,
+    loading,
+    profileLoading,
+    error,
+    supabaseConfigured,
+    refreshProfile: loadProfile,
+    refreshSettings,
+    updateSettings,
+    signOut,
+  };
 }
 
 const AuthContext = createContext<AuthState | null>(null);
 
-/** One shared auth/session/profile state for the whole page. */
+/** One shared auth/session/profile/settings state for the whole page. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useAuthState();
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -78,4 +192,8 @@ export function useAuth(): AuthState {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used within AuthProvider');
   return ctx;
+}
+
+export function useAuthOptional(): AuthState | null {
+  return useContext(AuthContext);
 }

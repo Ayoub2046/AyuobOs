@@ -29,6 +29,8 @@ analyticsRouter.get('/focus', asyncHandler(analyticsController.focus));
 analyticsRouter.get('/goals', asyncHandler(analyticsController.goals));
 
 export const reportsRouter = Router();
+reportsRouter.get('/history', asyncHandler(reportsController.history));
+reportsRouter.post('/history', asyncHandler(reportsController.recordExport));
 reportsRouter.get('/:type', asyncHandler(reportsController.generate));
 
 export const searchRouter = Router();

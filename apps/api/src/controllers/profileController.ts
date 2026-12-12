@@ -6,6 +6,36 @@ import { parse } from '../utils/validate.js';
 import { parseListQuery } from '../utils/query.js';
 import { profileUpdate, settingsUpdate } from '../validators/schemas.js';
 
+type UiPreferences = {
+  accent_color?: string;
+  density?: 'compact' | 'comfortable' | 'spacious';
+  sidebar_collapsed?: boolean;
+  starred_projects?: string[];
+};
+
+function formatSettingsRow(row: Record<string, unknown>) {
+  const rawNotifs = (row.notification_preferences && typeof row.notification_preferences === 'object')
+    ? (row.notification_preferences as Record<string, unknown>)
+    : {};
+  const notifBooleans: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(rawNotifs)) {
+    if (k !== '_ui' && typeof v === 'boolean') notifBooleans[k] = v;
+  }
+  const fallbackUi = (rawNotifs._ui && typeof rawNotifs._ui === 'object')
+    ? (rawNotifs._ui as UiPreferences)
+    : {};
+  const columnUi = (row.ui_preferences && typeof row.ui_preferences === 'object')
+    ? (row.ui_preferences as UiPreferences)
+    : {};
+  const ui_preferences: UiPreferences = { ...fallbackUi, ...columnUi };
+
+  return {
+    ...row,
+    notification_preferences: notifBooleans,
+    ui_preferences,
+  };
+}
+
 export const profileController = {
   async me(req: Request, res: Response) {
     const { data, error } = await getAdmin().from('profiles').select('*').eq('user_id', req.userId).maybeSingle();
@@ -22,17 +52,55 @@ export const profileController = {
   },
 
   async getSettings(req: Request, res: Response) {
-    const { data, error } = await getAdmin().from('user_settings').select('*').eq('user_id', req.userId).maybeSingle();
+    const admin = getAdmin();
+    let { data, error } = await admin.from('user_settings').select('*').eq('user_id', req.userId).maybeSingle();
     if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
-    if (!data) throw new AppError('Settings not found', 404, 'NOT_FOUND');
-    ok(res, data);
+    if (!data) {
+      const created = await admin.from('user_settings').upsert({ user_id: req.userId }, { onConflict: 'user_id' }).select('*').single();
+      if (created.error) throw new AppError(created.error.message, 500, 'DATABASE_ERROR');
+      data = created.data;
+    }
+    ok(res, formatSettingsRow(data as Record<string, unknown>));
   },
 
   async updateSettings(req: Request, res: Response) {
     const values = parse(settingsUpdate, req.body);
-    const { data, error } = await getAdmin().from('user_settings').update(values).eq('user_id', req.userId).select().single();
+    const admin = getAdmin();
+
+    let { data: current, error: loadErr } = await admin.from('user_settings').select('*').eq('user_id', req.userId).maybeSingle();
+    if (loadErr) throw new AppError(loadErr.message, 500, 'DATABASE_ERROR');
+    if (!current) {
+      const created = await admin.from('user_settings').upsert({ user_id: req.userId }, { onConflict: 'user_id' }).select('*').single();
+      if (created.error) throw new AppError(created.error.message, 500, 'DATABASE_ERROR');
+      current = created.data;
+    }
+
+    const currentRow = current as Record<string, unknown>;
+    const formatted = formatSettingsRow(currentRow);
+    const hasDedicatedUiCol = Object.prototype.hasOwnProperty.call(currentRow, 'ui_preferences');
+
+    const { ui_preferences: incomingUi, notification_preferences: incomingNotifs, ...rest } = values;
+    const patch: Record<string, unknown> = { ...rest };
+
+    const mergedNotifs: Record<string, unknown> = {
+      ...formatted.notification_preferences,
+      ...(incomingNotifs ?? {}),
+    };
+    const mergedUi: UiPreferences = {
+      ...formatted.ui_preferences,
+      ...(incomingUi ?? {}),
+    };
+
+    if (hasDedicatedUiCol) {
+      if (incomingNotifs !== undefined) patch.notification_preferences = mergedNotifs;
+      if (incomingUi !== undefined) patch.ui_preferences = mergedUi;
+    } else if (incomingNotifs !== undefined || incomingUi !== undefined) {
+      patch.notification_preferences = { ...mergedNotifs, _ui: mergedUi };
+    }
+
+    const { data, error } = await admin.from('user_settings').update(patch).eq('user_id', req.userId).select('*').single();
     if (error) throw new AppError(error.message, 400, 'DATABASE_ERROR');
-    ok(res, data);
+    ok(res, formatSettingsRow(data as Record<string, unknown>));
   },
 
   async avatarUploadUrl(req: Request, res: Response) {

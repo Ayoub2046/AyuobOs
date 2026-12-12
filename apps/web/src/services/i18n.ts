@@ -1,10 +1,12 @@
 /**
  * Lightweight i18n scaffold. English is the shipped language; Somali can be
  * added by extending the dictionary below. Language preference is stored in
- * user_settings and cached in localStorage.
+ * Supabase `user_settings.language` and synced in memory on auth hydration.
  */
 
 export type Language = 'en' | 'so';
+
+let currentLanguage: Language = 'en';
 
 const en: Record<string, string> = {
   'app.name': 'AYUOB OS',
@@ -49,9 +51,12 @@ export function t(key: string, language: Language = 'en'): string {
 }
 
 export function getLanguage(): Language {
-  try { return (localStorage.getItem('ayuob.language') as Language) || 'en'; } catch { return 'en'; }
+  return currentLanguage;
 }
 
 export function setLanguage(language: Language): void {
-  try { localStorage.setItem('ayuob.language', language); } catch { /* ignore */ }
+  currentLanguage = language;
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = language;
+  }
 }
