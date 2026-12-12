@@ -1,0 +1,11 @@
+import { createApp } from './app.js';
+import { env, isSupabaseConfigured } from './config/env.js';
+
+const app = createApp();
+
+app.listen(env.PORT, () => {
+  console.log(`AYUOB OS API listening on http://localhost:${env.PORT}`);
+  if (!isSupabaseConfigured) {
+    console.warn('Warning: Supabase server credentials are missing. Set SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and SUPABASE_ANON_KEY.');
+  }
+});

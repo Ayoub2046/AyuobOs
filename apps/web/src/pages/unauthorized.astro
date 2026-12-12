@@ -1,0 +1,15 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Unauthorized">
+  <div class="auth-shell">
+    <div class="card-ayuob auth-card p-4 text-center">
+      <div class="auth-brand"><span class="brand-mark">A</span> AYUOB OS</div>
+      <div style="font-size: 3rem; color: var(--ayuob-muted)"><i class="bi bi-shield-lock"></i></div>
+      <h1 class="h4">Access restricted</h1>
+      <p class="text-muted-ayuob small">This is a private workspace. Only the verified owner account can access AYUOB OS. Public registration is disabled.</p>
+      <a class="btn btn-primary-ayuob w-100 mt-3" href="/login">Go to sign in</a>
+    </div>
+  </div>
+</BaseLayout>

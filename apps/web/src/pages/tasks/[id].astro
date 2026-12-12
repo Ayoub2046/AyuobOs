@@ -1,0 +1,7 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import TaskDetailPage from '../../features/tasks/TaskDetailPage';
+const { id } = Astro.params;
+---
+
+<BaseLayout title="Task"><TaskDetailPage client:load id={id} /></BaseLayout>

@@ -1,0 +1,55 @@
+{
+  "name": "ayuob-os",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AYUOB OS — Build. Track. Grow. Personal command center.",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "dev:api": "npm run dev -w apps/api",
+    "build": "npm run build -w apps/web && npm run build -w apps/api",
+    "build:web": "npm run build -w apps/web",
+    "build:api": "npm run build -w apps/api",
+    "typecheck": "npm run typecheck -w apps/web && npm run typecheck -w apps/api",
+    "lint": "eslint . --ext .js,.mjs,.ts,.tsx",
+    "format": "prettier --write .",
+    "seed": "node apps/api/scripts/create-owner.mjs"
+  },
+  "devDependencies": {
+    "@astrojs/prism": "^3.1.0",
+    "@babel/helper-annotate-as-pure": "^7.24.7",
+    "@babel/plugin-syntax-jsx": "^7.24.7",
+    "@types/trusted-types": "^2.0.7",
+    "@typescript-eslint/parser": "^7.13.0",
+    "@vitejs/plugin-react": "^4.3.3",
+    "astro": "^4.16.18",
+    "ci-info": "^4.0.0",
+    "dlv": "^1.1.3",
+    "dset": "^3.1.3",
+    "eslint": "^8.57.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "hast-util-to-text": "^4.0.2",
+    "import-meta-resolve": "^4.1.0",
+    "is-docker": "^3.0.0",
+    "is-wsl": "^3.0.0",
+    "jsesc": "^3.0.2",
+    "kind-of": "^6.0.3",
+    "mdast-util-definitions": "^6.0.0",
+    "prettier": "^3.2.5",
+    "rehype-raw": "^7.0.0",
+    "remark-gfm": "^4.0.0",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.1",
+    "remark-smartypants": "^3.0.2",
+    "section-matter": "^1.0.0",
+    "strip-bom-string": "^1.0.0",
+    "typescript": "^5.4.5",
+    "unist-util-remove-position": "^5.0.0",
+    "which-pm-runs": "^1.1.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
