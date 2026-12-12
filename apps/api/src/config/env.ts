@@ -5,7 +5,9 @@ import { dirname, resolve } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Monorepo root .env and the API-local .env are both supported.
-loadEnv({ path: resolve(here, '../../../.env') });
+// here = apps/api/src/config (dev) or apps/api/dist/config (build) → root is 4 levels up.
+loadEnv({ path: resolve(here, '../../../../.env') });
+loadEnv({ path: resolve(process.cwd(), '.env') });
 loadEnv({ path: resolve(here, '../../.env') });
 
 const schema = z.object({

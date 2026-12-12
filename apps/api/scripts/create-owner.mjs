@@ -37,7 +37,7 @@ const created = await admin.auth.admin.createUser({
 });
 
 if (created.error) {
-  if (/already registered|already exists/i.test(created.error.message)) {
+  if (/already.*registered|already exists/i.test(created.error.message)) {
     for (let page = 1; page <= 20; page += 1) {
       const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 500 });
       if (error) { console.error(error.message); process.exit(1); }
