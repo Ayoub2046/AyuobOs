@@ -8,10 +8,11 @@ interface AppShellProps {
   subtitle?: string;
   breadcrumbs?: string[];
   actions?: ReactNode;
+  hideHeader?: boolean;
   children: ReactNode;
 }
 
-export default function AppShell({ title, subtitle, breadcrumbs, actions, children }: AppShellProps) {
+export default function AppShell({ title, subtitle, breadcrumbs, actions, hideHeader = false, children }: AppShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -27,15 +28,29 @@ export default function AppShell({ title, subtitle, breadcrumbs, actions, childr
       <div className="app-shell">
         <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
         <div className={`main-content ${collapsed ? 'sidebar-collapsed' : ''}`}>
-          <Navbar breadcrumbs={breadcrumbs} onOpenMobile={() => setMobileOpen(true)} />
+          <Navbar onOpenMobile={() => setMobileOpen(true)} />
           <main className="page-content">
-            <div className="page-header d-flex flex-wrap justify-content-between align-items-start gap-3">
-              <div>
-                <h1 className="page-title">{title}</h1>
-                {subtitle && <p className="page-subtitle">{subtitle}</p>}
+            {!hideHeader && (
+              <div className="page-header">
+                {breadcrumbs && breadcrumbs.length > 0 && (
+                  <nav aria-label="Breadcrumb" className="page-breadcrumb">
+                    <ol className="breadcrumb">
+                      <li className="breadcrumb-item"><a href="/dashboard">Home</a></li>
+                      {breadcrumbs.map((crumb, i) => (
+                        <li className={`breadcrumb-item ${i === breadcrumbs.length - 1 ? 'active' : ''}`} key={`${crumb}-${i}`} aria-current={i === breadcrumbs.length - 1 ? 'page' : undefined}>{crumb}</li>
+                      ))}
+                    </ol>
+                  </nav>
+                )}
+                <div className="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                  <div>
+                    <h1 className="page-title">{title}</h1>
+                    {subtitle && <p className="page-subtitle">{subtitle}</p>}
+                  </div>
+                  {actions && <div className="d-flex flex-wrap gap-2 align-items-center">{actions}</div>}
+                </div>
               </div>
-              {actions && <div className="d-flex flex-wrap gap-2 align-items-center">{actions}</div>}
-            </div>
+            )}
             {children}
           </main>
         </div>

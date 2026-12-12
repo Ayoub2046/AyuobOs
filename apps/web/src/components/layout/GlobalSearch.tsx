@@ -43,23 +43,23 @@ export default function GlobalSearch() {
   }, [query]);
 
   return (
-    <div className="position-relative flex-grow-1" style={{ maxWidth: 400 }}>
+    <div className="position-relative search-pill flex-grow-1" style={{ maxWidth: 620 }}>
       <div className="input-group">
-        <span className="input-group-text bg-body border-ayuob"><i className="bi bi-search" /></span>
+        <span className="input-group-text"><i className="bi bi-search" /></span>
         <input
           ref={inputRef}
           type="search"
-          className="form-control border-ayuob"
-          placeholder="Search everything…"
+          className="form-control"
+          placeholder="Search projects, tasks, notes…"
           aria-label="Global search"
           value={query}
           onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
         />
-        <span className="input-group-text bg-body border-ayuob small text-muted-ayuob d-none d-md-flex">⌘K</span>
+        <span className="input-group-text kbd-hint d-none d-md-flex">Ctrl K</span>
       </div>
       {open && query.trim().length >= 2 && (
-        <div className="list-group position-absolute w-100 shadow border-ayuob" style={{ zIndex: 1050, top: 'calc(100% + 6px)' }}>
+        <div className="list-group position-absolute w-100 shadow border-ayuob" style={{ zIndex: 1050, top: 'calc(100% + 6px)', borderRadius: 12, overflow: 'hidden' }}>
           {loading ? (
             <div className="list-group-item small text-muted-ayuob">Searching…</div>
           ) : results.length === 0 ? (

@@ -66,10 +66,10 @@ export function BarChart({ labels, values, label = 'Tasks', height = 240, color 
   );
 }
 
-export function DoughnutChart({ labels, values, height = 240 }: { labels: string[]; values: number[]; height?: number }) {
-  const colors = ['#002244', '#1A2853', '#97F827', '#0ea5e9', '#f59e0b', '#94a3b8', '#16a34a'];
+export function DoughnutChart({ labels, values, height = 240, colors: customColors, showLegend = true, centerLabel, centerSub, cutout = '68%' }: { labels: string[]; values: number[]; height?: number; colors?: string[]; showLegend?: boolean; centerLabel?: string; centerSub?: string; cutout?: string }) {
+  const colors = customColors ?? ['#002244', '#1A2853', '#97F827', '#0ea5e9', '#f59e0b', '#94a3b8', '#16a34a'];
   return (
-    <div style={{ height }}>
+    <div className="position-relative" style={{ height }}>
       <Doughnut
         data={{
           labels,
@@ -78,8 +78,70 @@ export function DoughnutChart({ labels, values, height = 240 }: { labels: string
         options={{
           responsive: true,
           maintainAspectRatio: false,
-          cutout: '68%',
-          plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } } },
+          cutout,
+          plugins: { legend: { display: showLegend, position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } } },
+        }}
+      />
+      {centerLabel && (
+        <div className="donut-center">
+          <div className="donut-value">{centerLabel}</div>
+          {centerSub && <div className="donut-sub">{centerSub}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export interface ChartSeries {
+  label: string;
+  values: number[];
+  color: string;
+  fill?: boolean;
+}
+
+function withAlpha(hex: string, alpha: number): string {
+  const value = hex.replace('#', '');
+  const r = parseInt(value.slice(0, 2), 16);
+  const g = parseInt(value.slice(2, 4), 16);
+  const b = parseInt(value.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** Multi-series line chart (e.g. completed tasks vs focus hours). */
+export function MultiLineChart({ labels, series, height = 260 }: { labels: string[]; series: ChartSeries[]; height?: number }) {
+  return (
+    <div style={{ height }}>
+      <Line
+        data={{
+          labels,
+          datasets: series.map((s) => ({
+            label: s.label,
+            data: s.values,
+            borderColor: s.color,
+            backgroundColor: s.fill ? withAlpha(s.color, 0.12) : 'transparent',
+            fill: Boolean(s.fill),
+            tension: 0.35,
+            borderWidth: 2,
+            pointRadius: 3,
+            pointHoverRadius: 4,
+            pointBackgroundColor: s.color,
+            pointBorderColor: s.color,
+          })),
+        }}
+        options={{
+          ...baseOptions,
+          plugins: {
+            legend: {
+              display: true,
+              position: 'top',
+              align: 'end',
+              labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 6, boxHeight: 6, font: { size: 11 }, color: '#64748b' },
+            },
+          },
+          scales: {
+            ...baseOptions.scales,
+            y: { ...(baseOptions.scales?.y as object), beginAtZero: true, ticks: { precision: 1, color: '#64748b', font: { size: 10 } } },
+          },
         }}
       />
     </div>

@@ -9,10 +9,12 @@ export default function ProfileDropdown({ profile }: { profile: Profile | null }
 
   return (
     <div className="dropdown">
-      <button className="btn btn-light border-ayuob d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Profile menu">
-        {profile?.avatar_url?.startsWith('http') ? <img src={profile.avatar_url} alt="" className="avatar" /> : <span className="avatar">{initials}</span>}
-        <span className="d-none d-lg-block small fw-semibold">{name.split(' ')[0]}</span>
-        <i className="bi bi-chevron-down small d-none d-sm-block" />
+      <button className="btn border-0 d-flex align-items-center gap-2 px-1" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Profile menu">
+        <span className="avatar-wrap">
+          {profile?.avatar_url?.startsWith('http') ? <img src={profile.avatar_url} alt="" className="avatar" /> : <span className="avatar">{initials}</span>}
+          <span className="avatar-status" aria-hidden="true" />
+        </span>
+        <i className="bi bi-chevron-down small text-muted-ayuob d-none d-sm-block" />
       </button>
       <div className="dropdown-menu dropdown-menu-end shadow border-ayuob" style={{ minWidth: 240 }}>
         <div className="px-3 py-2 border-bottom border-ayuob">

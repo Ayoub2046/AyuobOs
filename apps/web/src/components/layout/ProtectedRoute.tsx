@@ -1,14 +1,23 @@
 import { useEffect, type ReactNode } from 'react';
-import { useAuth } from '../../hooks/useAuth';
+import { AuthProvider, useAuth } from '../../hooks/useAuth';
 import LoadingSkeleton from '../ui/LoadingSkeleton';
 
 /**
  * Client-side route guard. Server-side authorization is enforced by Supabase
  * RLS policies and the Express API (which derives identity from the verified
  * JWT). This guard protects Astro's statically delivered pages from being
- * viewed by unauthenticated visitors.
+ * viewed by unauthenticated visitors. It also provides the single shared auth
+ * context used by the rest of the page.
  */
 export default function ProtectedRoute({ children }: { children: ReactNode }) {
+  return (
+    <AuthProvider>
+      <Guard>{children}</Guard>
+    </AuthProvider>
+  );
+}
+
+function Guard({ children }: { children: ReactNode }) {
   const { session, profile, loading, profileLoading, error, supabaseConfigured, refreshProfile } = useAuth();
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { getSupabase, supabaseConfigured } from '../services/supabase';
 import { api, ApiError } from '../services/api';
@@ -15,7 +15,7 @@ export interface AuthState {
   signOut: () => Promise<void>;
 }
 
-export function useAuth(): AuthState {
+function useAuthState(): AuthState {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -50,7 +50,7 @@ export function useAuth(): AuthState {
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
-      if (newSession) void loadProfile(); else { setProfile(null); }
+      if (newSession) void loadProfile(); else setProfile(null);
     });
 
     return () => { mounted = false; sub.subscription.unsubscribe(); };
@@ -64,4 +64,18 @@ export function useAuth(): AuthState {
   }, []);
 
   return { session, profile, loading, profileLoading, error, supabaseConfigured, refreshProfile: loadProfile, signOut };
+}
+
+const AuthContext = createContext<AuthState | null>(null);
+
+/** One shared auth/session/profile state for the whole page. */
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const value = useAuthState();
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthState {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+  return ctx;
 }

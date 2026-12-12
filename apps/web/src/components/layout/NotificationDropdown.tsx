@@ -59,9 +59,9 @@ export default function NotificationDropdown({ profileName }: NotificationDropdo
 
   return (
     <div className="dropdown">
-      <button className="btn btn-light border-ayuob position-relative" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Notifications" title="Notifications">
-        <i className="bi bi-bell" />
-        {unread > 0 && <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill" style={{ background: '#97f827', color: '#002244', fontSize: '0.62rem' }}>{unread > 9 ? '9+' : unread}</span>}
+      <button className="btn btn-icon border-0 position-relative text-muted-ayuob" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label={`Notifications${unread ? ` (${unread} unread)` : ''}`} title="Notifications">
+        <i className="bi bi-bell fs-5" />
+        {unread > 0 && <span className="position-absolute badge rounded-pill nav-badge-count" style={{ top: 2, right: 0, fontSize: '0.58rem' }}>{unread > 9 ? '9+' : unread}</span>}
       </button>
       <div className="dropdown-menu dropdown-menu-end shadow border-ayuob p-0" style={{ width: 340 }}>
         <div className="d-flex align-items-center justify-content-between px-3 py-2 border-ayuob">

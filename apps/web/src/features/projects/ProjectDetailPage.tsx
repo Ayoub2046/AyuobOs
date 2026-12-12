@@ -3,7 +3,7 @@ import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
-import type { ActivityLog, Project, ProjectMilestone, Task } from '../../types';
+import type { ActivityLog, Project, ProjectMilestone, ProjectStatus, Task } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
 import ErrorBanner from '../../components/ui/ErrorBanner';
@@ -26,6 +26,17 @@ const tabs: { key: Tab; label: string; icon: string }[] = [
   { key: 'notes', label: 'Notes', icon: 'bi-sticky' },
   { key: 'settings', label: 'Settings', icon: 'bi-gear' },
 ];
+
+// Status color mapping for pill tabs
+const statusColorMap: Record<ProjectStatus, string> = {
+  Idea: 'secondary',
+  Planning: 'primary',
+  'In Progress': 'success',
+  'On Hold': 'info',
+  'In Review': 'warning',
+  Completed: 'danger',
+  Archived: 'secondary',
+};
 
 export default function ProjectDetailPage({ id }: { id: string }) {
   const project = useApiData<Project>(`/api/projects/${id}`);
@@ -102,11 +113,41 @@ export default function ProjectDetailPage({ id }: { id: string }) {
     } catch (err) { toast.error('Could not save progress', err instanceof Error ? err.message : undefined); }
   }
 
+  async function duplicateProject() {
+    if (!p) return;
+    try {
+      setBusy(true);
+      const suffix = Date.now().toString(36).slice(-4);
+      const copy = await api.post<Project>('/api/projects', {
+        name: `${p.name} (Copy)`,
+        slug: `${p.slug}-copy-${suffix}`,
+        description: p.description,
+        category: p.category,
+        status: 'Planning',
+        priority: p.priority,
+        progress_mode: p.progress_mode,
+        ...(p.progress_mode === 'manual' ? { progress: Number(p.progress) } : {}),
+        start_date: p.start_date,
+        deadline: p.deadline,
+        repository_url: p.repository_url,
+        deployment_url: p.deployment_url,
+        documentation_url: p.documentation_url,
+        technologies: p.technologies ?? [],
+        notes: p.notes,
+      });
+      toast.success('Project duplicated', 'Tasks and milestones are not copied.');
+      window.location.replace(`/projects/${copy.id}`);
+    } catch (err) {
+      toast.error('Could not duplicate project', err instanceof Error ? err.message : undefined);
+    } finally { setBusy(false); }
+  }
+
   return (
     <ProtectedRoute>
       <AppShell title={p?.name ?? 'Project'} subtitle={p?.category} breadcrumbs={['Projects', p?.name ?? id]}
         actions={<>
           <button className="btn btn-outline-secondary btn-sm" onClick={() => setEditOpen(true)}><i className="bi bi-pencil me-1" />Edit</button>
+          <button className="btn btn-outline-primary btn-sm" title="Duplicate project" disabled={busy || !p} onClick={() => void duplicateProject()}><i className="bi bi-files me-1" />Duplicate</button>
           <ConfirmDialog title="Delete project?" message="This project and its milestones will be permanently deleted." danger confirmLabel="Delete project" onConfirm={async () => { await api.del(`/api/projects/${id}`); window.location.replace('/projects'); }} trigger={(open) => <button className="btn btn-outline-danger btn-sm" onClick={open}><i className="bi bi-trash me-1" />Delete</button>} />
         </>}>
         {project.loading ? <LoadingSkeleton rows={8} /> : project.error || !p ? <ErrorBanner error={project.error ?? 'Project not found'} onRetry={() => void project.reload()} /> : (
@@ -121,19 +162,31 @@ export default function ProjectDetailPage({ id }: { id: string }) {
                 <div style={{ minWidth: 220, flex: 1, maxWidth: 360 }}><ProgressBar value={Number(p.progress)} label="Progress" /></div>
               </div>
             </div>
-            <ul className="nav nav-tabs border-ayuob mb-3" role="tablist">
-              {tabs.map((t) => <li className="nav-item" key={t.key}><button className={`nav-link ${tab === t.key ? 'active' : ''}`} role="tab" aria-selected={tab === t.key} onClick={() => { setTab(t.key); if (t.key === 'resources') checkGithub(); }}><i className={`bi ${t.icon} me-1`} />{t.label}</button></li>)}
-            </ul>
+            <div className="d-flex flex-column flex-sm-row gap-2 mb-3">
+              {tabs.map((t) => (
+                <button key={t.key} type="button"
+                  className={`pill-tab ${tab === t.key ? 'active' : ''} d-inline-flex align-items-center gap-1 rounded-pill py-2 px-3 text-capitalize`}
+                  role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}>
+                  <i className={`bi ${t.icon} me-1 small ${statusColorMap[p?.status as ProjectStatus] || 'text-muted-ayuob'}`} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
 
             {tab === 'overview' && (
-              <div className="row g-3">
-                <div className="col-lg-8"><div className="card-ayuob"><div className="card-header">Description</div><div className="card-body"><p className="mb-0">{p.description || 'No description yet.'}</p></div></div></div>
-                <div className="col-lg-4"><div className="card-ayuob"><div className="card-header">Quick facts</div><div className="card-body small">
-                  <div className="d-flex justify-content-between mb-2"><span className="text-muted-ayuob">Category</span><span>{p.category}</span></div>
-                  <div className="d-flex justify-content-between mb-2"><span className="text-muted-ayuob">Tasks</span><span>{tasks.items.length}</span></div>
-                  <div className="d-flex justify-content-between mb-2"><span className="text-muted-ayuob">Milestones</span><span>{milestones.items.length}</span></div>
-                  <div className="d-flex justify-content-between"><span className="text-muted-ayuob">Progress method</span><span className="text-capitalize">{p.progress_mode?.replace('_', ' ')}</span></div>
-                </div></div></div>
+              <div className="card-ayuob p-3 mb-3">
+                <div className="card-header">Description</div>
+                <div className="card-body"><p className="mb-0">{p.description || 'No description yet.'}</p></div>
+                <div className="card-footer small text-muted-ayuob">
+                  <div className="row g-2">
+                    <div className="col-6"><span className="text-capitalize">{p.category}</span></div>
+                    <div className="col-6"><strong>{tasks.items.length} tasks</strong></div>
+                    <div className="col-6"><strong>{milestones.items.length} milestones</strong></div>
+                    <div className="col-6"><span className="text-capitalize">{p.progress_mode?.replace('_', ' ')}</span></div>
+                    <div className="col-6"><strong>{Number(p.progress)}%</strong></div>
+                    <div className="col-6">{p.deadline ? `Due ${new Date(p.deadline).toLocaleDateString()}` : 'No deadline'}</div>
+                  </div>
+                </div>
               </div>
             )}
 

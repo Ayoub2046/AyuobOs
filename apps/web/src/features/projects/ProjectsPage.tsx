@@ -12,9 +12,17 @@ import { useToast } from '../../components/ui/Toast';
 type View = 'grid' | 'list' | 'kanban' | 'timeline';
 const statuses: ProjectStatus[] = ['Idea', 'Planning', 'In Progress', 'On Hold', 'In Review', 'Completed', 'Archived'];
 
-export default function ProjectsPage() {
+interface ProjectsPageProps {
+  view?: View;
+  setView?: (view: View) => void;
+}
+
+export default function ProjectsPage({ view: controlledView, setView: controlledSetView }: ProjectsPageProps) {
   const { items, loading, error, reload } = useApiList<Project>('/api/projects', { page_size: 200, sort: 'updated_at', dir: 'desc' });
-  const [view, setView] = useState<View>('grid');
+  const [internalView, setInternalView] = useState<View>('grid');
+  // Supports both standalone use and a controlled view switcher hosted by the page.
+  const view = controlledView ?? internalView;
+  const setView = controlledSetView ?? setInternalView;
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [priority, setPriority] = useState('');
@@ -63,11 +71,13 @@ export default function ProjectsPage() {
             </select>
           </div>
           <div className="col-12 col-md-4 d-flex justify-content-md-end gap-1">
-            <div className="btn-group" role="group" aria-label="View mode">
-              {(['grid', 'list', 'kanban', 'timeline'] as View[]).map((v) => (
-                <button key={v} type="button" className={`btn btn-sm ${view === v ? 'btn-primary-ayuob' : 'btn-outline-secondary'} text-capitalize`} onClick={() => setView(v)}>{v}</button>
-              ))}
-            </div>
+            {!controlledSetView && (
+              <div className="btn-group" role="group" aria-label="View mode">
+                {(['grid', 'list', 'kanban', 'timeline'] as View[]).map((v) => (
+                  <button key={v} type="button" className={`btn btn-sm ${view === v ? 'btn-primary-ayuob' : 'btn-outline-secondary'} text-capitalize`} onClick={() => setView(v)}>{v}</button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -97,7 +107,7 @@ export default function ProjectsPage() {
             </div>
           ))}
         </div>
-      ) : (
+      ) : view === 'timeline' ? (
         <div className="card-ayuob">
           <div className="card-header">Project timeline {visible.filter((p) => p.deadline).length === 0 && <span className="small text-muted-ayuob fw-normal">· no deadlines set</span>}</div>
           <div className="card-body">
@@ -111,7 +121,7 @@ export default function ProjectsPage() {
             </div>
           </div>
         </div>
-      )}
+      ) : null}
     </>
   );
 }
