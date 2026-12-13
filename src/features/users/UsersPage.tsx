@@ -11,6 +11,8 @@ import Modal from '../../components/ui/Modal';
 import UserAvatar from '../../components/ui/UserAvatar';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
+import type { LearningTrack } from '../../types';
+import { LEARNING_TRACK_OPTIONS } from '../learning/learningTracks';
 
 interface ManagedUser {
   user_id: string;
@@ -20,6 +22,7 @@ interface ManagedUser {
   location: string | null;
   is_owner: boolean;
   active: boolean;
+  learning_track?: LearningTrack;
   created_at: string;
   last_sign_in_at: string | null;
   tasks_count: number;
@@ -161,6 +164,20 @@ function UsersPageContent() {
     void navigator.clipboard?.writeText(text).then(() => toast.success('Login details copied to clipboard'));
   }
 
+  async function updateUserTrack(user: ManagedUser, track: LearningTrack) {
+    try {
+      const opt = LEARNING_TRACK_OPTIONS.find((t) => t.id === track);
+      await api.patch(`/api/admin/users/${user.user_id}`, {
+        learning_track: track,
+        ...(opt && !user.is_owner ? { professional_identity: opt.defaultRole } : {}),
+      });
+      toast.success('Study track updated', `${user.full_name} → ${opt?.shortLabel ?? track}`);
+      await users.reload();
+    } catch (err) {
+      toast.error('Could not update study track', err instanceof Error ? err.message : undefined);
+    }
+  }
+
   return (
     <AppShell title="Users & Friends" subtitle="Create isolated accounts for friends to manage their own daily tasks." breadcrumbs={['Users & Friends']} hideHeader>
         <nav aria-label="Breadcrumb" className="subpage-crumb">
@@ -257,6 +274,7 @@ function UsersPageContent() {
                   <tr>
                     <th>User</th>
                     <th>Role</th>
+                    <th>Study Track</th>
                     <th>Status</th>
                     <th>Private Space</th>
                     <th>Last Sign-In</th>
@@ -285,6 +303,19 @@ function UsersPageContent() {
                             Friend / Member
                           </span>
                         )}
+                      </td>
+                      <td>
+                        <select
+                          className="form-select form-select-sm rounded-pill"
+                          style={{ minWidth: 165, fontSize: '0.76rem' }}
+                          aria-label={`Study track for ${u.full_name}`}
+                          value={u.learning_track || 'tech'}
+                          onChange={(e) => void updateUserTrack(u, e.target.value as LearningTrack)}
+                        >
+                          {LEARNING_TRACK_OPTIONS.map((t) => (
+                            <option key={t.id} value={t.id}>{t.shortLabel}</option>
+                          ))}
+                        </select>
                       </td>
                       <td>
                         {u.active ? (

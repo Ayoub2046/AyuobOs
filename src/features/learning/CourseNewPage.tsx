@@ -1,46 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../hooks/useAuth';
 import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import type { Course, LearningPath } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import { resolveLearningTrack, TRACK_CONFIGS } from './learningTracks';
 
 type CourseStatus = 'Not Started' | 'In Progress' | 'Completed';
 
-const CATEGORIES = [
-  'Machine Learning',
-  'Deep Learning',
-  'Natural Language Processing',
-  'Python',
-  'Data Science',
-  'Software Engineering',
-  'Full-Stack Development',
-  'Research Methodology',
-  'Entrepreneurship',
-  'Graphic and UI/UX Design',
-];
-
-const PROVIDERS = ['Coursera', 'MIT OpenCourseWare', 'Stanford Online', 'DeepLearning.AI', 'Udemy', 'University / ZUST', 'YouTube / Self-Study'];
-
-const TEMPLATES = [
-  { id: 'dl', label: 'Deep Learning', icon: 'bi-cpu-fill', color: '#2563eb', provider: 'DeepLearning.AI', category: 'Deep Learning', hours: '35' },
-  { id: 'web', label: 'Full-Stack Web', icon: 'bi-laptop', color: '#0ea5e9', provider: 'Coursera', category: 'Full-Stack Development', hours: '40' },
-  { id: 'py', label: 'Python Mastery', icon: 'bi-code-slash', color: '#16a34a', provider: 'MIT OpenCourseWare', category: 'Python', hours: '25' },
-  { id: 'ds', label: 'Data Science', icon: 'bi-bar-chart-fill', color: '#7c3aed', provider: 'Coursera', category: 'Data Science', hours: '30' },
-  { id: 'nlp', label: 'NLP & LLMs', icon: 'bi-chat-square-text-fill', color: '#0c2444', provider: 'Stanford Online', category: 'Natural Language Processing', hours: '28' },
-  { id: 'ux', label: 'UI/UX Systems', icon: 'bi-palette-fill', color: '#f59e0b', provider: 'Udemy', category: 'Graphic and UI/UX Design', hours: '18' },
-];
-
 function CourseNewContent() {
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const trackCfg = TRACK_CONFIGS[track];
+  const CATEGORIES = trackCfg.categories;
+  const PROVIDERS = trackCfg.providers;
+  const TEMPLATES = trackCfg.courseTemplates;
+
   const toast = useToast();
   const paths = useApiList<LearningPath>('/api/learning/paths', { page_size: 100 });
 
   const [selectedTpl, setSelectedTpl] = useState<string | null>(null);
   const [title, setTitle] = useState('');
-  const [provider, setProvider] = useState('Coursera');
+  const [provider, setProvider] = useState(PROVIDERS[0]);
   const [pathId, setPathId] = useState('');
-  const [category, setCategory] = useState('Machine Learning');
+  const [category, setCategory] = useState(CATEGORIES[0]);
+
+  useEffect(() => {
+    const paramCat = new URLSearchParams(window.location.search).get('category');
+    if (paramCat && trackCfg.categories.includes(paramCat)) {
+      setCategory(paramCat);
+    } else {
+      setCategory(trackCfg.categories[0]);
+    }
+    setProvider(trackCfg.providers[0]);
+  }, [track]);
   const [status, setStatus] = useState<CourseStatus>('In Progress');
   const [hoursTotal, setHoursTotal] = useState('20');
   const [hoursCompleted, setHoursCompleted] = useState('0');

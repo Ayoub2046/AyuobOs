@@ -6,6 +6,8 @@ import { api } from '../../services/api';
 import UserAvatar from '../ui/UserAvatar';
 
 interface SidebarProps {
+  collapsed: boolean;
+  onToggleCollapse: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -24,13 +26,12 @@ function BrandLogo() {
   );
 }
 
-export default function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
+export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }: SidebarProps) {
   const [path, setPath] = useState('');
   const [unread, setUnread] = useState(0);
   const [pendingTasks, setPendingTasks] = useState(0);
-  const { profile, settings, updateSettings } = useAuth();
+  const { profile } = useAuth();
   const { mode, toggle } = useTheme();
-  const collapsed = settings?.ui_preferences?.sidebar_collapsed === true;
 
   const refreshCounts = useCallback(() => {
     void api.get<{ count: number }>('/api/notifications/unread-count')
@@ -52,8 +53,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   function toggleCollapse(e: React.MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
-    const next = !collapsed;
-    void updateSettings({ ui_preferences: { sidebar_collapsed: next } }).catch(() => undefined);
+    onToggleCollapse();
   }
 
   const isOwner = profile?.is_owner === true;
@@ -70,6 +70,15 @@ export default function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
     <>
       {mobileOpen && <div className="sidebar-overlay" onClick={onCloseMobile} role="presentation" />}
       <aside className={`sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`} aria-label="Main navigation">
+        <button
+          type="button"
+          className="sidebar-edge-toggle d-none d-lg-inline-flex"
+          onClick={toggleCollapse}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          <i className={`bi ${collapsed ? 'bi-chevron-right' : 'bi-chevron-left'}`} />
+        </button>
         <a className="sidebar-brand" href="/dashboard">
           <BrandLogo />
           <span className="nav-label sidebar-brand-text">

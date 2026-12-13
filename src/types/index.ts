@@ -417,11 +417,14 @@ export interface Profile {
   updated_at: string;
 }
 
+export type LearningTrack = 'tech' | 'health_science' | 'agricultural_science';
+
 export interface UiPreferences {
   accent_color?: string;
   density?: 'compact' | 'comfortable' | 'spacious';
   sidebar_collapsed?: boolean;
   starred_projects?: string[];
+  learning_track?: LearningTrack;
 }
 
 export interface UserSettings {

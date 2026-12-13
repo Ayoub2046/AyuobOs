@@ -9,6 +9,7 @@ import UserAvatar from '../../components/ui/UserAvatar';
 import { MultiLineChart, DoughnutChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import type { ActivityLog, AppNotification, CalendarEvent, Goal, Project, Task } from '../../types';
+import { resolveLearningTrack, TRACK_CONFIGS } from '../learning/learningTracks';
 
 interface Summary {
   stats: Record<string, number>;
@@ -167,7 +168,9 @@ function formatActivityText(a: ActivityLog): string {
 }
 
 export default function Dashboard() {
-  const { profile } = useAuth();
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const trackCfg = TRACK_CONFIGS[track];
   const toast = useToast();
   const [now, setNow] = useState<Date | null>(null);
   const [windowDays, setWindowDays] = useState(7);
@@ -337,6 +340,51 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {/* Specialized Study Track Companion Banner (Health Science & Agricultural Science Students ONLY) */}
+      {track !== 'tech' && (
+        <div
+          className="rounded-4 p-3 p-md-4 mb-3 text-white position-relative overflow-hidden"
+          style={{ background: trackCfg.heroGradient, boxShadow: '0 10px 26px rgba(6, 20, 44, 0.16)' }}
+        >
+          <div className="new-proj-preview-waves" />
+          <div className="position-relative z-1 d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <div className="d-flex align-items-center gap-3 min-w-0">
+              <span
+                className="rounded-4 d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                style={{ width: 52, height: 52, background: trackCfg.badgeBg, color: trackCfg.heroAccent, fontSize: '1.5rem', border: `1px solid ${trackCfg.heroAccent}44` }}
+              >
+                <i className={`bi ${trackCfg.icon}`} />
+              </span>
+              <div className="min-w-0">
+                <span className="badge rounded-pill mb-1 fw-bold" style={{ background: trackCfg.badgeBg, color: trackCfg.badgeColor, fontSize: '0.68rem' }}>
+                  {trackCfg.badge}
+                </span>
+                <div className="fw-bold" style={{ fontSize: '1.05rem' }}>
+                  {track === 'health_science' ? 'Health Science Learning & Clinical Hub' : 'Agricultural Science Learning & Field Hub'}
+                </div>
+                <div className="small" style={{ color: 'rgba(226, 232, 240, 0.85)' }}>
+                  {trackCfg.heroSubtitle}
+                </div>
+              </div>
+            </div>
+            <div className="d-flex flex-wrap gap-2">
+              <a href="/learning" className="btn btn-accent btn-sm rounded-pill px-3 fw-bold text-decoration-none">
+                <i className={`bi ${trackCfg.icon} me-1`} />
+                Open Learning Hub
+              </a>
+              <a href="/learning/sessions/new" className="btn btn-sm rounded-pill px-3 fw-semibold text-white text-decoration-none" style={{ background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.22)' }}>
+                <i className="bi bi-clock-history me-1" />
+                {track === 'health_science' ? 'Log Clinical / Study Hour' : 'Log Field / Lab Hour'}
+              </a>
+              <a href="/learning/courses/new" className="btn btn-sm rounded-pill px-3 fw-semibold text-white text-decoration-none" style={{ background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.22)' }}>
+                <i className="bi bi-plus-lg me-1" />
+                {track === 'health_science' ? 'Add Medical Course' : 'Add Agri Course'}
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ErrorBanner error={summary.error} onRetry={() => void summary.reload()} />
 

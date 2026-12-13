@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
 import MobileBottomNav from './MobileBottomNav';
@@ -17,15 +17,39 @@ interface AppShellProps {
 
 export default function AppShell({ title, subtitle, breadcrumbs, actions, hideHeader = false, children }: AppShellProps) {
   const auth = useAuthOptional();
-  const collapsed = auth?.settings?.ui_preferences?.sidebar_collapsed === true;
+  const persistedCollapsed = auth?.settings?.ui_preferences?.sidebar_collapsed === true;
+  const [collapsed, setCollapsed] = useState(persistedCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    setCollapsed(persistedCollapsed);
+  }, [persistedCollapsed]);
+
+  const handleToggleCollapse = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      if (auth) {
+        void auth.updateSettings({ ui_preferences: { sidebar_collapsed: next } }).catch(() => undefined);
+      }
+      return next;
+    });
+  };
 
   return (
     <ToastProvider>
       <div className="app-shell">
-        <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
+        <Sidebar
+          collapsed={collapsed}
+          onToggleCollapse={handleToggleCollapse}
+          mobileOpen={mobileOpen}
+          onCloseMobile={() => setMobileOpen(false)}
+        />
         <div className={`main-content ${collapsed ? 'sidebar-collapsed' : ''}`}>
-          <Navbar onOpenMobile={() => setMobileOpen(true)} />
+          <Navbar
+            collapsed={collapsed}
+            onToggleCollapse={handleToggleCollapse}
+            onOpenMobile={() => setMobileOpen(true)}
+          />
           <main className="page-content">
             {!hideHeader && (
               <div className="page-header">

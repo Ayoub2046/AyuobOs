@@ -8,10 +8,12 @@ import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { useToast } from '../ui/Toast';
 
 interface NavbarProps {
+  collapsed: boolean;
+  onToggleCollapse: () => void;
   onOpenMobile: () => void;
 }
 
-export default function Navbar({ onOpenMobile }: NavbarProps) {
+export default function Navbar({ collapsed, onToggleCollapse, onOpenMobile }: NavbarProps) {
   const { profile } = useAuth();
   const { canInstall, isIos, promptInstall } = usePwaInstall();
   const toast = useToast();
@@ -41,6 +43,15 @@ export default function Navbar({ onOpenMobile }: NavbarProps) {
     <header className="top-navbar">
       <button type="button" className="btn btn-icon border-ayuob d-lg-none flex-shrink-0" aria-label="Open navigation" onClick={onOpenMobile}>
         <i className="bi bi-list" />
+      </button>
+      <button
+        type="button"
+        className="btn btn-icon border-ayuob d-none d-lg-inline-flex flex-shrink-0"
+        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        onClick={onToggleCollapse}
+      >
+        <i className={`bi ${collapsed ? 'bi-layout-sidebar' : 'bi-layout-sidebar-inset'}`} />
       </button>
       <div className="flex-grow-1 d-flex min-w-0">
         <GlobalSearch />

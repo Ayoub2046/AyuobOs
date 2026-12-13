@@ -1,114 +1,14 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
 import type { LearningPath } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import { resolveLearningTrack, TRACK_CONFIGS, type TrackTemplatePath } from './learningTracks';
 
 type Difficulty = 'Beginner' | 'Intermediate' | 'Advanced';
 type PathMode = 'Structured' | 'Self-Paced';
-
-interface LearningTemplate {
-  id: string;
-  label: string;
-  icon: string;
-  color: string;
-  title: string;
-  category: string;
-  difficulty: Difficulty;
-  duration: string;
-  courses: string[];
-  description: string;
-}
-
-const TEMPLATES: LearningTemplate[] = [
-  {
-    id: 'ai-ml',
-    label: 'AI & Machine Learning',
-    icon: 'bi-robot',
-    color: '#2563eb',
-    title: 'AI & Machine Learning Path',
-    category: 'Machine Learning',
-    difficulty: 'Beginner',
-    duration: '8–12 weeks',
-    courses: ['Python Programming', 'Machine Learning', 'Data Science Basics'],
-    description: 'A comprehensive learning path to master AI and Machine Learning from basics to advanced concepts.',
-  },
-  {
-    id: 'web-dev',
-    label: 'Web Development',
-    icon: 'bi-laptop',
-    color: '#1d4ed8',
-    title: 'Full-Stack Web Engineering Path',
-    category: 'Full-Stack Development',
-    difficulty: 'Intermediate',
-    duration: '8–12 weeks',
-    courses: ['TypeScript Mastery', 'React & Astro UI', 'PostgreSQL & APIs'],
-    description: 'Build production full-stack web apps with modern frontend architecture, APIs, and cloud deployment.',
-  },
-  {
-    id: 'data-science',
-    label: 'Data Science',
-    icon: 'bi-bar-chart-line-fill',
-    color: '#0284c7',
-    title: 'Applied Data Science Path',
-    category: 'Data Science',
-    difficulty: 'Beginner',
-    duration: '6–8 weeks',
-    courses: ['Statistics & Probability', 'Pandas & SQL', 'Data Visualization'],
-    description: 'Analyze real-world datasets, uncover insights, and build predictive analytics pipelines.',
-  },
-  {
-    id: 'cloud',
-    label: 'Cloud Computing',
-    icon: 'bi-cloud-fill',
-    color: '#0ea5e9',
-    title: 'Cloud & DevOps Foundations',
-    category: 'Software Engineering',
-    difficulty: 'Intermediate',
-    duration: '6–8 weeks',
-    courses: ['Linux & Networking', 'Docker & Containers', 'Serverless Architecture'],
-    description: 'Design, deploy, and scale resilient cloud-native systems with CI/CD automation.',
-  },
-  {
-    id: 'cyber',
-    label: 'Cyber Security',
-    icon: 'bi-shield-lock-fill',
-    color: '#1e40af',
-    title: 'Cyber Security Essentials',
-    category: 'Software Engineering',
-    difficulty: 'Intermediate',
-    duration: '8–12 weeks',
-    courses: ['Network Security', 'Web App Security', 'Threat Modeling'],
-    description: 'Learn defensive security fundamentals, vulnerability testing, and secure architecture.',
-  },
-  {
-    id: 'ui-ux',
-    label: 'UI/UX Design',
-    icon: 'bi-palette-fill',
-    color: '#2563eb',
-    title: 'Product & UI/UX Design Path',
-    category: 'Graphic and UI/UX Design',
-    difficulty: 'Beginner',
-    duration: '4–6 weeks',
-    courses: ['Design Systems', 'Figma Prototyping', 'Usability Testing'],
-    description: 'Craft intuitive, accessible interfaces and end-to-end digital product experiences.',
-  },
-];
-
-const CATEGORIES = [
-  'Artificial Intelligence',
-  'Machine Learning',
-  'Deep Learning',
-  'Data Science',
-  'Full-Stack Development',
-  'Software Engineering',
-  'Python',
-  'Natural Language Processing',
-  'Research Methodology',
-  'Graphic and UI/UX Design',
-  'Entrepreneurship',
-];
 
 const DURATIONS = ['2–4 weeks', '4–6 weeks', '6–8 weeks', '8–12 weeks', '3–6 months', '6+ months'];
 const VISIBILITIES = ['Public', 'Private', 'Team Only'];
@@ -120,22 +20,34 @@ function addMonthsIso(months: number): string {
 }
 
 function LearningNewContent() {
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const trackCfg = TRACK_CONFIGS[track];
+  const TEMPLATES = trackCfg.pathTemplates;
+  const CATEGORIES = trackCfg.categories;
+
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const descRef = useRef<HTMLTextAreaElement>(null);
 
   const [activeStep, setActiveStep] = useState<number>(1);
-  const [selectedTemplate, setSelectedTemplate] = useState<string>('ai-ml');
+  const [selectedTemplate, setSelectedTemplate] = useState<string>(TEMPLATES[0].id);
 
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('Artificial Intelligence');
+  const [category, setCategory] = useState(CATEGORIES[0]);
   const [description, setDescription] = useState('');
   const [iconPreview, setIconPreview] = useState<string | null>(null);
 
   const [difficulty, setDifficulty] = useState<Difficulty>('Beginner');
   const [duration, setDuration] = useState('8–12 weeks');
 
-  const [courses, setCourses] = useState<string[]>(['Python Programming', 'Machine Learning', 'Data Science Basics']);
+  const [courses, setCourses] = useState<string[]>(() => [...TEMPLATES[0].courses]);
+
+  useEffect(() => {
+    setCategory(trackCfg.categories[0]);
+    setSelectedTemplate(trackCfg.pathTemplates[0].id);
+    setCourses([...trackCfg.pathTemplates[0].courses]);
+  }, [track]);
   const [courseInput, setCourseInput] = useState('');
   const [showModuleInput, setShowModuleInput] = useState(false);
   const [moduleInput, setModuleInput] = useState('');
@@ -150,7 +62,7 @@ function LearningNewContent() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const applyTemplate = (tpl: LearningTemplate) => {
+  const applyTemplate = (tpl: TrackTemplatePath) => {
     setSelectedTemplate(tpl.id);
     setTitle(tpl.title);
     setCategory(tpl.category);
@@ -394,7 +306,7 @@ function LearningNewContent() {
                         className="form-control"
                         required
                         maxLength={200}
-                        placeholder="AI & Machine Learning Path"
+                        placeholder={TEMPLATES[0].title}
                         value={title}
                         onFocus={() => setActiveStep(1)}
                         onChange={(e) => setTitle(e.target.value)}
@@ -667,7 +579,7 @@ function LearningNewContent() {
                   </div>
 
                   <h5 className="fw-bold text-white mb-1 text-truncate px-2">
-                    {title.trim() || 'AI & Machine Learning Path'}
+                    {title.trim() || TEMPLATES[0].title}
                   </h5>
                   <p
                     className="small mb-3 px-2"

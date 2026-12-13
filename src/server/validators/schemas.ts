@@ -201,6 +201,7 @@ export const uiPreferencesSchema = z.object({
   density: z.enum(['compact', 'comfortable', 'spacious']).optional(),
   sidebar_collapsed: z.boolean().optional(),
   starred_projects: z.array(uuid).max(500).optional(),
+  learning_track: z.enum(['tech', 'health_science', 'agricultural_science']).optional(),
   login_background_url: z.string().trim().max(1000).nullable().optional(),
   login_background_path: z.string().trim().max(500).nullable().optional(),
 });

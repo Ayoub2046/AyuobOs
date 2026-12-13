@@ -1,23 +1,19 @@
 import { useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../hooks/useAuth';
 import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import type { Course, LearningPath, LearningSession } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import { resolveLearningTrack, TRACK_CONFIGS } from './learningTracks';
 
 const DURATION_PILLS = [25, 45, 60, 90, 120];
 
-const TEMPLATES = [
-  { id: 'lecture', label: 'Video Lecture', icon: 'bi-play-btn-fill', color: '#2563eb', duration: 45, notes: 'Key lecture takeaways:\n- \nQuestions to review:\n- ' },
-  { id: 'coding', label: 'Coding Lab', icon: 'bi-terminal-fill', color: '#16a34a', duration: 90, notes: 'Built / practiced:\n- \nBugs solved:\n- ' },
-  { id: 'reading', label: 'Paper Reading', icon: 'bi-journal-text', color: '#7c3aed', duration: 60, notes: 'Paper summary:\n- Main idea:\n- Methodology:\n- Critique:' },
-  { id: 'exam', label: 'Exam Prep', icon: 'bi-pencil-square', color: '#f59e0b', duration: 60, notes: 'Practice problems solved:\n- \nWeak areas to revisit:\n- ' },
-  { id: 'project', label: 'Project Build', icon: 'bi-rocket-takeoff-fill', color: '#0ea5e9', duration: 120, notes: 'Milestone shipped:\n- \nNext step:\n- ' },
-  { id: 'review', label: 'Quick Review', icon: 'bi-lightning-charge-fill', color: '#0c2444', duration: 25, notes: 'Spaced repetition review & flashcards completed.' },
-];
-
 function SessionNewContent() {
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const TEMPLATES = TRACK_CONFIGS[track].sessionTemplates;
   const toast = useToast();
   const paths = useApiList<LearningPath>('/api/learning/paths', { page_size: 100 });
   const courses = useApiList<Course>('/api/learning/courses', { page_size: 100 });

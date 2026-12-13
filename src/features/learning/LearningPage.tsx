@@ -13,49 +13,49 @@ import Modal from '../../components/ui/Modal';
 import { MultiLineChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import type { Course, LearningPath, LearningSession, Skill } from '../../types';
+import { resolveLearningTrack, TRACK_CONFIGS } from './learningTracks';
 
-const categories = [
-  'Machine Learning', 'Deep Learning', 'Natural Language Processing', 'Python',
-  'Data Science', 'Software Engineering', 'Full-Stack Development',
-  'Research Methodology', 'Entrepreneurship', 'Graphic and UI/UX Design',
-];
 const statuses = ['Not Started', 'In Progress', 'Completed'];
 
-const pathFields: Field[] = [
-  { key: 'title', label: 'Title', required: true },
-  { key: 'category', label: 'Category', type: 'select', options: categories },
-  { key: 'status', label: 'Status', type: 'select', options: statuses },
-  { key: 'progress', label: 'Progress %', type: 'number' },
-  { key: 'target_date', label: 'Target date', type: 'date' },
-  { key: 'description', label: 'Description', type: 'textarea' },
-];
-const courseFields: Field[] = [
-  { key: 'title', label: 'Course title', required: true },
-  { key: 'provider', label: 'Provider' },
-  { key: 'category', label: 'Category', type: 'select', options: categories },
-  { key: 'status', label: 'Status', type: 'select', options: statuses },
-  { key: 'progress', label: 'Progress %', type: 'number' },
-  { key: 'hours_total', label: 'Total hours', type: 'number' },
-  { key: 'hours_completed', label: 'Hours completed', type: 'number' },
-  { key: 'url', label: 'Course URL', type: 'url' },
-  { key: 'certificate_name', label: 'Certificate name' },
-  { key: 'certificate_url', label: 'Certificate URL', type: 'url' },
-  { key: 'description', label: 'Description', type: 'textarea' },
-];
+function makeFields(categories: string[]) {
+  const pathFields: Field[] = [
+    { key: 'title', label: 'Title', required: true },
+    { key: 'category', label: 'Category', type: 'select', options: categories },
+    { key: 'status', label: 'Status', type: 'select', options: statuses },
+    { key: 'progress', label: 'Progress %', type: 'number' },
+    { key: 'target_date', label: 'Target date', type: 'date' },
+    { key: 'description', label: 'Description', type: 'textarea' },
+  ];
+  const courseFields: Field[] = [
+    { key: 'title', label: 'Course title', required: true },
+    { key: 'provider', label: 'Provider' },
+    { key: 'category', label: 'Category', type: 'select', options: categories },
+    { key: 'status', label: 'Status', type: 'select', options: statuses },
+    { key: 'progress', label: 'Progress %', type: 'number' },
+    { key: 'hours_total', label: 'Total hours', type: 'number' },
+    { key: 'hours_completed', label: 'Hours completed', type: 'number' },
+    { key: 'url', label: 'Course URL', type: 'url' },
+    { key: 'certificate_name', label: 'Certificate name' },
+    { key: 'certificate_url', label: 'Certificate URL', type: 'url' },
+    { key: 'description', label: 'Description', type: 'textarea' },
+  ];
+  const skillFields: Field[] = [
+    { key: 'name', label: 'Skill', required: true },
+    { key: 'category', label: 'Category', type: 'select', options: categories },
+    { key: 'level', label: 'Current level (0-100)', type: 'number' },
+    { key: 'target_level', label: 'Target level (0-100)', type: 'number' },
+    { key: 'last_assessed_at', label: 'Last assessed', type: 'date' },
+    { key: 'notes', label: 'Notes', type: 'textarea' },
+  ];
+  return { pathFields, courseFields, skillFields };
+}
+
 const sessionFields: Field[] = [
   { key: 'title', label: 'Session title', required: true },
   { key: 'session_date', label: 'Date', type: 'date' },
   { key: 'duration_minutes', label: 'Duration (minutes)', type: 'number', required: true },
   { key: 'notes', label: 'Notes', type: 'textarea' },
   { key: 'resource_url', label: 'Resource URL', type: 'url' },
-];
-const skillFields: Field[] = [
-  { key: 'name', label: 'Skill', required: true },
-  { key: 'category', label: 'Category', type: 'select', options: categories },
-  { key: 'level', label: 'Current level (0-100)', type: 'number' },
-  { key: 'target_level', label: 'Target level (0-100)', type: 'number' },
-  { key: 'last_assessed_at', label: 'Last assessed', type: 'date' },
-  { key: 'notes', label: 'Notes', type: 'textarea' },
 ];
 
 const pathColumns: Column[] = [
@@ -85,6 +85,19 @@ const skillColumns: Column[] = [
 
 function pathVisual(category: string): { icon: string; color: string; bg: string; bar: string } {
   const c = (category || '').toLowerCase();
+  // Health Science visuals
+  if (c.includes('anatomy') || c.includes('physio')) return { icon: 'bi-heart-pulse-fill', color: '#dc2626', bg: 'rgba(239,68,68,0.12)', bar: '#ef4444' };
+  if (c.includes('pharma')) return { icon: 'bi-capsule-pill', color: '#0284c7', bg: 'rgba(14,165,233,0.14)', bar: '#0ea5e9' };
+  if (c.includes('clinical') || c.includes('osce') || c.includes('nursing')) return { icon: 'bi-hospital-fill', color: '#0f766e', bg: 'rgba(13,148,136,0.14)', bar: '#14b8a6' };
+  if (c.includes('public health') || c.includes('epidemi')) return { icon: 'bi-globe2', color: '#15803d', bg: 'rgba(34,197,94,0.14)', bar: '#22c55e' };
+  if (c.includes('microbio') || c.includes('patholog') || c.includes('biochem')) return { icon: 'bi-eyedropper', color: '#7c3aed', bg: 'rgba(124,58,237,0.12)', bar: '#8b5cf6' };
+  // Agricultural Science visuals
+  if (c.includes('crop') || c.includes('agronom') || c.includes('horticult')) return { icon: 'bi-tree-fill', color: '#15803d', bg: 'rgba(34,197,94,0.14)', bar: '#22c55e' };
+  if (c.includes('soil') || c.includes('irrigat') || c.includes('water')) return { icon: 'bi-droplet-fill', color: '#0284c7', bg: 'rgba(14,165,233,0.14)', bar: '#0ea5e9' };
+  if (c.includes('pest') || c.includes('plant path')) return { icon: 'bi-bug-fill', color: '#dc2626', bg: 'rgba(239,68,68,0.12)', bar: '#f97316' };
+  if (c.includes('livestock') || c.includes('animal')) return { icon: 'bi-shield-plus', color: '#b45309', bg: 'rgba(245,158,11,0.15)', bar: '#f59e0b' };
+  if (c.includes('climate') || c.includes('agribus') || c.includes('food')) return { icon: 'bi-sun-fill', color: '#4d7c0f', bg: 'rgba(132,204,22,0.18)', bar: '#84cc16' };
+  // Tech visuals
   if (c.includes('python')) return { icon: 'bi-filetype-py', color: '#2563eb', bg: 'rgba(37,99,235,0.12)', bar: '#22c55e' };
   if (c.includes('machine') || c.includes('deep') || c.includes('nlp')) return { icon: 'bi-cpu-fill', color: '#0c2444', bg: 'rgba(12,36,68,0.1)', bar: '#22c55e' };
   if (c.includes('data')) return { icon: 'bi-bar-chart-line-fill', color: '#0284c7', bg: 'rgba(2,132,199,0.12)', bar: '#f59e0b' };
@@ -94,6 +107,12 @@ function pathVisual(category: string): { icon: string; color: string; bg: string
 
 function courseCover(category: string): { gradient: string; icon: string } {
   const c = (category || '').toLowerCase();
+  if (c.includes('anatomy') || c.includes('clinical') || c.includes('nursing') || c.includes('pharma') || c.includes('public health')) {
+    return { gradient: 'linear-gradient(135deg, #062135 0%, #0d4b5a 60%, #14b8a6 100%)', icon: 'bi-heart-pulse-fill' };
+  }
+  if (c.includes('crop') || c.includes('soil') || c.includes('agronom') || c.includes('livestock') || c.includes('irrigat') || c.includes('climate')) {
+    return { gradient: 'linear-gradient(135deg, #07241a 0%, #14532d 60%, #65a30d 100%)', icon: 'bi-tree-fill' };
+  }
   if (c.includes('machine') || c.includes('deep') || c.includes('python')) {
     return { gradient: 'linear-gradient(135deg, #061830 0%, #0d3b66 60%, #1d70a2 100%)', icon: 'bi-cpu-fill' };
   }
@@ -152,7 +171,10 @@ export default function LearningPage() {
 }
 
 function LearningPageContent() {
-  const { profile } = useAuth();
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const trackCfg = TRACK_CONFIGS[track];
+  const { pathFields, courseFields, skillFields } = useMemo(() => makeFields(trackCfg.categories), [trackCfg.categories]);
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('overview');
   const [rangeDays, setRangeDays] = useState<7 | 14 | 30>(30);
@@ -275,38 +297,47 @@ function LearningPageContent() {
   return (
     <AppShell title="Learning" subtitle="Learning paths, courses, study sessions and skills" breadcrumbs={['Learning']} hideHeader>
         {/* Top Dark Hero Banner */}
-        <div className="hero-banner-dark mb-4">
+        <div
+          className="hero-banner-dark mb-4"
+          style={trackCfg.heroGradient ? { background: trackCfg.heroGradient } : undefined}
+        >
           <svg className="hero-banner-art" viewBox="0 0 380 140" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
             <defs>
               <radialGradient id="learn-glow" cx="72%" cy="38%" r="55%">
-                <stop offset="0%" stopColor="#97f827" stopOpacity="0.28" />
+                <stop offset="0%" stopColor={trackCfg.heroAccent} stopOpacity="0.28" />
                 <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0" />
               </radialGradient>
             </defs>
             <rect width="380" height="140" fill="url(#learn-glow)" />
-            <path d="M120 140 C 190 40, 270 110, 380 20 L380 140 Z" fill="#97f827" opacity="0.16" />
-            <rect x="238" y="34" width="110" height="68" rx="8" fill="#0f172a" stroke="#38bdf8" strokeOpacity="0.4" strokeWidth="2" />
-            <rect x="246" y="42" width="94" height="50" rx="4" fill="#1e293b" />
-            <rect x="220" y="102" width="146" height="8" rx="4" fill="#94a3b8" opacity="0.55" />
+            <path d="M120 140 C 190 40, 270 110, 380 20 L380 140 Z" fill={trackCfg.heroAccent} opacity="0.16" />
           </svg>
 
           <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 position-relative" style={{ zIndex: 1 }}>
             <div className="d-flex align-items-center gap-3">
               <span
                 className="rounded-4 d-inline-flex align-items-center justify-content-center flex-shrink-0"
-                style={{ width: 62, height: 62, background: 'rgba(56, 189, 248, 0.16)', border: '1px solid rgba(151, 248, 39, 0.35)', fontSize: '1.8rem', color: '#97f827' }}
+                style={{ width: 62, height: 62, background: trackCfg.badgeBg, border: `1px solid ${trackCfg.heroAccent}55`, fontSize: '1.8rem', color: trackCfg.heroAccent }}
               >
-                <i className="bi bi-mortarboard-fill" />
+                <i className={`bi ${trackCfg.icon}`} />
               </span>
               <div>
+                {track !== 'tech' && (
+                  <span
+                    className="badge rounded-pill mb-1 fw-bold"
+                    style={{ background: trackCfg.badgeBg, color: trackCfg.badgeColor, border: `1px solid ${trackCfg.heroAccent}44`, fontSize: '0.68rem' }}
+                  >
+                    <i className={`bi ${trackCfg.icon} me-1`} />
+                    {trackCfg.badge}
+                  </span>
+                )}
                 <h1 className="fw-bold mb-1" style={{ fontSize: '1.5rem' }}>
-                  Keep Learning, <span style={{ color: '#97f827' }}>{firstName}!</span> <span aria-hidden="true">👋</span>
+                  {trackCfg.heroGreeting} <span style={{ color: trackCfg.heroAccent }}>{firstName}!</span> <span aria-hidden="true">👋</span>
                 </h1>
-                <p className="mb-1" style={{ color: 'rgba(255,255,255,0.82)', fontSize: '0.88rem' }}>
-                  Invest in your skills today, build a greater future tomorrow.
+                <p className="mb-1" style={{ color: 'rgba(255,255,255,0.84)', fontSize: '0.88rem' }}>
+                  {trackCfg.heroSubtitle}
                 </p>
                 <div className="fst-italic" style={{ color: 'rgba(255,255,255,0.68)', fontSize: '0.78rem' }}>
-                  “Knowledge is the key to innovation.”
+                  {trackCfg.heroQuote}
                 </div>
               </div>
             </div>
@@ -347,9 +378,9 @@ function LearningPageContent() {
           <div className="col-6 col-xl-3">
             <PastelStatCard
               variant="blue"
-              icon="bi-book-fill"
+              icon={track === 'health_science' ? 'bi-heart-pulse-fill' : track === 'agricultural_science' ? 'bi-tree-fill' : 'bi-book-fill'}
               value={courses.loading ? '…' : metrics.totalCourses}
-              label="Total Courses"
+              label={trackCfg.kpiLabels.courses}
               badge={`↑ +${metrics.addedCoursesMonth}`}
             />
           </div>
@@ -358,7 +389,7 @@ function LearningPageContent() {
               variant="green"
               icon="bi-check-lg"
               value={courses.loading ? '…' : metrics.completedCourses}
-              label="Completed"
+              label={trackCfg.kpiLabels.completed}
               badge={`↑ +${metrics.completedCoursesMonth}`}
             />
           </div>
@@ -367,7 +398,7 @@ function LearningPageContent() {
               variant="purple"
               icon="bi-clock-fill"
               value={sessions.loading ? '…' : `${metrics.totalHours}h`}
-              label="Study Hours"
+              label={trackCfg.kpiLabels.hours}
               badge={`↑ +${metrics.weekHours}h`}
             />
           </div>
@@ -376,7 +407,7 @@ function LearningPageContent() {
               variant="amber"
               icon="bi-star-fill"
               value={courses.loading && paths.loading ? '…' : `${metrics.avgProgress}%`}
-              label="Learning Progress"
+              label={trackCfg.kpiLabels.progress}
               badge={`${paths.items.length} paths`}
             />
           </div>
@@ -384,6 +415,67 @@ function LearningPageContent() {
 
         {tab === 'overview' ? (
           <>
+            {/* Field-Specific Academic Curriculum Strip (Health Science & Agricultural Science ONLY) */}
+            {trackCfg.quickModules.length > 0 && (
+              <div className="dash-card mb-3">
+                <div className="dash-card-head">
+                  <div>
+                    <h3 className="dash-card-title">
+                      <i className={`bi ${trackCfg.icon}`} style={{ color: track === 'health_science' ? '#0f766e' : '#15803d' }} />
+                      {trackCfg.sectionTitles.curriculumTitle}
+                    </h3>
+                    <div className="text-muted-ayuob" style={{ fontSize: '0.76rem', marginTop: 2 }}>
+                      {trackCfg.sectionTitles.curriculumSubtitle}
+                    </div>
+                  </div>
+                  <div className="d-flex flex-wrap gap-2">
+                    <a href="/learning/sessions/new" className="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold text-decoration-none">
+                      <i className="bi bi-clock-history me-1" />
+                      {track === 'health_science' ? 'Log Clinical / Ward Hour' : 'Log Field / Lab Practical'}
+                    </a>
+                    <a href="/learning/courses/new" className="btn btn-accent btn-sm rounded-pill px-3 fw-bold text-decoration-none">
+                      <i className="bi bi-plus-lg me-1" />
+                      {track === 'health_science' ? 'Add Medical Course' : 'Add Agri Course'}
+                    </a>
+                  </div>
+                </div>
+
+                <div className="row g-2">
+                  {trackCfg.quickModules.map((mod) => {
+                    const modCourses = courses.items.filter((c) => c.category === mod.category).length;
+                    const modPaths = paths.items.filter((p) => p.category === mod.category).length;
+                    return (
+                      <div key={mod.title} className="col-12 col-sm-6 col-lg-4">
+                        <a
+                          href={`/learning/courses/new?category=${encodeURIComponent(mod.category)}`}
+                          className="d-flex align-items-center gap-3 p-3 rounded-4 border border-ayuob text-decoration-none text-reset h-100"
+                          style={{ background: 'var(--ayuob-soft)', transition: 'border-color 0.14s ease, transform 0.12s ease' }}
+                        >
+                          <span
+                            className="rounded-3 d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                            style={{ width: 44, height: 44, background: mod.bg, color: mod.color, fontSize: '1.25rem' }}
+                          >
+                            <i className={`bi ${mod.icon}`} />
+                          </span>
+                          <div className="min-w-0 flex-grow-1">
+                            <div className="fw-bold small text-truncate">{mod.title}</div>
+                            <div className="text-muted-ayuob text-truncate" style={{ fontSize: '0.72rem' }}>{mod.subtitle}</div>
+                            <div className="mt-1 d-flex align-items-center gap-2" style={{ fontSize: '0.68rem' }}>
+                              <span className="badge rounded-pill" style={{ background: mod.bg, color: mod.color }}>
+                                {modCourses} course{modCourses === 1 ? '' : 's'}
+                              </span>
+                              {modPaths > 0 && <span className="text-muted-ayuob">{modPaths} track{modPaths === 1 ? '' : 's'}</span>}
+                            </div>
+                          </div>
+                          <i className="bi bi-plus-circle text-muted-ayuob" />
+                        </a>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Row 3: My Learning Paths + Skills Progress */}
             <div className="row g-3 mb-3 align-items-stretch">
               <div className="col-12 col-xl-9">
@@ -391,7 +483,7 @@ function LearningPageContent() {
                   <div className="dash-card-head">
                     <h3 className="dash-card-title">
                       <i className="bi bi-book-half text-primary" />
-                      My Learning Paths
+                      {trackCfg.sectionTitles.paths}
                     </h3>
                     <button type="button" className="btn btn-link btn-sm dash-link p-0 text-decoration-none" onClick={() => setTab('paths')}>
                       View All →
@@ -404,7 +496,13 @@ function LearningPageContent() {
                     <EmptyState
                       icon="bi-signpost-split"
                       title="No learning paths yet"
-                      message="Create structured learning tracks for AI, Python, or Full-Stack development."
+                      message={
+                        track === 'health_science'
+                          ? 'Create structured tracks for Anatomy, Pharmacology, Clinical Rotations, or Public Health.'
+                          : track === 'agricultural_science'
+                            ? 'Create structured tracks for Crop Agronomy, Soil Fertility, Plant Pathology, or Livestock.'
+                            : 'Create structured learning tracks for AI, Python, or Full-Stack development.'
+                      }
                       action={<a href="/learning/new" className="btn btn-accent btn-sm text-decoration-none">Add Learning Path</a>}
                     />
                   ) : (
@@ -466,7 +564,7 @@ function LearningPageContent() {
                   <div className="dash-card-head">
                     <h3 className="dash-card-title">
                       <i className="bi bi-bar-chart-steps text-primary" />
-                      Skills Progress
+                      {trackCfg.sectionTitles.skills}
                     </h3>
                     <button type="button" className="btn btn-link btn-sm dash-link p-0 text-decoration-none" onClick={() => setTab('skills')}>
                       View All →
@@ -479,8 +577,14 @@ function LearningPageContent() {
                     <EmptyState
                       icon="bi-bar-chart-steps"
                       title="No skills tracked"
-                      message="Assess your skill levels and targets."
-                      action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setTab('skills')}>Add Skill</button>}
+                      message={
+                        track === 'health_science'
+                          ? 'Track clinical skills like Vitals, OSCE History, Pharmacology Dosing, and Lab Diagnostics.'
+                          : track === 'agricultural_science'
+                            ? 'Track field competencies like Soil Testing, Drip Irrigation, Crop Rotation, and Pest ID.'
+                            : 'Assess your skill levels and targets.'
+                      }
+                      action={<a href="/learning/skills/new" className="btn btn-accent btn-sm text-decoration-none">Add Skill</a>}
                     />
                   ) : (
                     <div className="d-flex flex-column gap-3">
@@ -522,7 +626,7 @@ function LearningPageContent() {
                       <div className="dash-card-head">
                         <h3 className="dash-card-title">
                           <i className="bi bi-play-circle-fill text-primary" />
-                          My Courses
+                          {trackCfg.sectionTitles.courses}
                         </h3>
                         <button type="button" className="btn btn-link btn-sm dash-link p-0 text-decoration-none" onClick={() => setTab('courses')}>
                           View All →
@@ -536,7 +640,7 @@ function LearningPageContent() {
                           icon="bi-mortarboard"
                           title="No courses yet"
                           message="Add your current courses and certifications."
-                          action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setTab('courses')}>Add Course</button>}
+                          action={<a href="/learning/courses/new" className="btn btn-accent btn-sm text-decoration-none">Add Course</a>}
                         />
                       ) : (
                         <div className="row g-2">
@@ -638,7 +742,7 @@ function LearningPageContent() {
                   <div className="dash-card-head mb-2">
                     <h3 className="dash-card-title">
                       <i className="bi bi-fire text-warning" />
-                      My Streak
+                      {trackCfg.sectionTitles.streak}
                     </h3>
                   </div>
                   <div className="d-flex align-items-center justify-content-center gap-3 py-1">
@@ -741,9 +845,9 @@ function LearningPageContent() {
                   </svg>
                   <div className="position-relative" style={{ zIndex: 1 }}>
                     <h4 className="fw-bold mb-1" style={{ fontSize: '1.08rem', color: '#fff' }}>
-                      Achieve More with <span style={{ color: '#97f827' }}>AYUOB OS</span>
+                      {trackCfg.sectionTitles.promoTitle}
                     </h4>
-                    <p className="promo-sub mb-3">Learn. Build. Innovate.</p>
+                    <p className="promo-sub mb-3">{trackCfg.sectionTitles.promoSub}</p>
                     <button type="button" className="btn btn-accent btn-sm rounded-pill px-3 fw-semibold" onClick={() => setTab('paths')}>
                       Explore Resources →
                     </button>

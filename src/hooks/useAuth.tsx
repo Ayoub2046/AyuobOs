@@ -98,16 +98,30 @@ function useAuthState(): AuthState {
   const updateSettings = useCallback(async (patch: SettingsPatch): Promise<UserSettings> => {
     // Optimistically reflect UI changes in memory + DOM while persisting to Supabase Postgres
     setSettings((prev) => {
-      if (!prev) return prev;
+      const base: UserSettings = prev ?? {
+        id: 'pending',
+        user_id: '',
+        theme: 'light',
+        language: 'en',
+        timezone: 'UTC',
+        notification_preferences: {},
+        ui_preferences: {},
+        daily_goal_minutes: 120,
+        weekly_goal_minutes: 840,
+        financial_modules_enabled: false,
+        github_enabled: false,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
       const next: UserSettings = {
-        ...prev,
+        ...base,
         ...patch,
         notification_preferences: patch.notification_preferences
-          ? { ...prev.notification_preferences, ...patch.notification_preferences }
-          : prev.notification_preferences,
+          ? { ...base.notification_preferences, ...patch.notification_preferences }
+          : base.notification_preferences,
         ui_preferences: patch.ui_preferences
-          ? { ...(prev.ui_preferences ?? {}), ...patch.ui_preferences }
-          : prev.ui_preferences,
+          ? { ...(base.ui_preferences ?? {}), ...patch.ui_preferences }
+          : base.ui_preferences,
       };
       applyUiToDom(next);
       return next;

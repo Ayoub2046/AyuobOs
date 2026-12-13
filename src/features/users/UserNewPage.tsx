@@ -2,6 +2,8 @@ import { useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { api } from '../../services/api';
+import type { LearningTrack } from '../../types';
+import { LEARNING_TRACK_OPTIONS } from '../learning/learningTracks';
 import { useToast } from '../../components/ui/Toast';
 
 function generatePassword(length = 12): string {
@@ -11,13 +13,13 @@ function generatePassword(length = 12): string {
   return Array.from(arr, (n) => chars[n % chars.length]).join('');
 }
 
-const ROLE_PRESETS = [
-  { id: 'student', label: 'Student & Learner', icon: 'bi-mortarboard-fill', color: '#2563eb', role: 'University Student' },
-  { id: 'dev', label: 'Developer', icon: 'bi-code-slash', color: '#16a34a', role: 'Software Developer' },
-  { id: 'researcher', label: 'Researcher', icon: 'bi-eyedropper', color: '#7c3aed', role: 'AI & Data Researcher' },
-  { id: 'founder', label: 'Entrepreneur', icon: 'bi-briefcase-fill', color: '#0c2444', role: 'Founder & Builder' },
-  { id: 'designer', label: 'Designer', icon: 'bi-palette-fill', color: '#f59e0b', role: 'UI/UX Designer' },
-  { id: 'personal', label: 'Daily Planner', icon: 'bi-person-check-fill', color: '#0ea5e9', role: 'Personal Workspace' },
+const ROLE_PRESETS: Array<{ id: string; label: string; icon: string; color: string; role: string; track: LearningTrack }> = [
+  { id: 'health', label: 'Health Science', icon: 'bi-heart-pulse-fill', color: '#0d9488', role: 'Health Science Student', track: 'health_science' },
+  { id: 'agri', label: 'Agricultural Sci.', icon: 'bi-tree-fill', color: '#16a34a', role: 'Agricultural Science Student', track: 'agricultural_science' },
+  { id: 'student', label: 'CS / Tech Student', icon: 'bi-mortarboard-fill', color: '#2563eb', role: 'University Student', track: 'tech' },
+  { id: 'dev', label: 'Developer', icon: 'bi-code-slash', color: '#0284c7', role: 'Software Developer', track: 'tech' },
+  { id: 'researcher', label: 'Researcher', icon: 'bi-eyedropper', color: '#7c3aed', role: 'AI & Data Researcher', track: 'tech' },
+  { id: 'personal', label: 'Daily Planner', icon: 'bi-person-check-fill', color: '#0ea5e9', role: 'Personal Workspace', track: 'tech' },
 ];
 
 function UserNewContent() {
@@ -28,6 +30,7 @@ function UserNewContent() {
   const [password, setPassword] = useState(() => generatePassword(12));
   const [showPwd, setShowPwd] = useState(true);
   const [roleTitle, setRoleTitle] = useState('Personal Workspace');
+  const [learningTrack, setLearningTrack] = useState<LearningTrack>('tech');
   const [location, setLocation] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -56,6 +59,7 @@ function UserNewContent() {
         password,
         professional_identity: roleTitle.trim() || 'Personal Workspace',
         location: location.trim() || undefined,
+        learning_track: learningTrack,
       });
       setCreatedCreds({ name: fullName.trim(), email: email.trim().toLowerCase(), password });
       toast.success('Friend workspace created!', `${fullName.trim()} now has their own isolated AYUOB OS account.`);
@@ -186,6 +190,39 @@ function UserNewContent() {
                       <input className="form-control" placeholder="e.g. Baidoa, Somalia" value={location} onChange={(e) => setLocation(e.target.value)} />
                     </div>
                   </div>
+
+                  <hr className="my-3 opacity-10" />
+
+                  <div className="new-proj-step-head"><span className="new-proj-step-num">2</span><span>Learning Dashboard Specialization</span></div>
+                  <p className="text-muted small mb-3">
+                    Tailors the student’s <strong>Learning Hub</strong> and study templates to their academic field without altering other dashboards.
+                  </p>
+                  <div className="row g-2">
+                    {LEARNING_TRACK_OPTIONS.map((opt) => {
+                      const active = learningTrack === opt.id;
+                      return (
+                        <div key={opt.id} className="col-12 col-md-4">
+                          <button
+                            type="button"
+                            className={`new-proj-template-tile w-100 h-100 p-3 text-start align-items-start ${active ? 'active' : ''}`}
+                            onClick={() => {
+                              setLearningTrack(opt.id);
+                              if (!roleTitle || roleTitle === 'Personal Workspace' || roleTitle.includes('Student')) {
+                                setRoleTitle(opt.defaultRole);
+                              }
+                            }}
+                          >
+                            {active && <span className="new-proj-template-check"><i className="bi bi-check" /></span>}
+                            <div className="d-flex align-items-center gap-2 mb-1">
+                              <i className={`bi ${opt.icon} fs-5`} style={{ color: opt.color }} />
+                              <span className="fw-bold small">{opt.shortLabel}</span>
+                            </div>
+                            <div className="text-muted" style={{ fontSize: 11.5, lineHeight: 1.35 }}>{opt.desc}</div>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -208,7 +245,7 @@ function UserNewContent() {
                           <i className="bi bi-shield-lock-fill" />Isolated Data
                         </span>
                         <span className="new-proj-pill" style={{ background: 'rgba(255,255,255,0.14)', color: '#e2e8f0' }}>
-                          {roleTitle || 'Personal Workspace'}
+                          {LEARNING_TRACK_OPTIONS.find((t) => t.id === learningTrack)?.shortLabel || 'Tech & General'}
                         </span>
                       </div>
                       <div className="new-proj-preview-dates">
@@ -231,7 +268,7 @@ function UserNewContent() {
                           <button
                             type="button"
                             className={`new-proj-template-tile w-100 ${active ? 'active' : ''}`}
-                            onClick={() => { setSelectedPreset(p.id); setRoleTitle(p.role); }}
+                            onClick={() => { setSelectedPreset(p.id); setRoleTitle(p.role); setLearningTrack(p.track); }}
                           >
                             {active && <span className="new-proj-template-check"><i className="bi bi-check" /></span>}
                             <div className="new-proj-template-ico" style={{ color: p.color }}><i className={`bi ${p.icon}`} /></div>

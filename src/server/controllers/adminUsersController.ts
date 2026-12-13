@@ -5,12 +5,15 @@ import { AppError, ok } from '../utils/response.js';
 import { parse, parseId } from '../utils/validate.js';
 import { logActivity } from '../utils/activity.js';
 
+const learningTrackEnum = z.enum(['tech', 'health_science', 'agricultural_science']);
+
 const createUserSchema = z.object({
   full_name: z.string().trim().min(1, 'Full name is required').max(200),
   email: z.string().trim().email('Valid email address is required').max(255),
   password: z.string().min(8, 'Password must be at least 8 characters').max(128),
   professional_identity: z.string().trim().max(200).optional(),
   location: z.string().trim().max(200).optional(),
+  learning_track: learningTrackEnum.optional(),
 });
 
 const updateUserSchema = z.object({
@@ -19,6 +22,7 @@ const updateUserSchema = z.object({
   location: z.string().trim().max(200).nullable().optional(),
   password: z.string().min(8, 'Password must be at least 8 characters').max(128).optional(),
   active: z.boolean().optional(),
+  learning_track: learningTrackEnum.optional(),
 });
 
 interface ProfileRow {
@@ -36,17 +40,23 @@ export const adminUsersController = {
   /** Lists user accounts with lightweight stats (never mixes or exposes personal content). */
   async list(_req: Request, res: Response) {
     const admin = getAdmin();
-    const [profilesRes, authListRes, tasksRes, projectsRes] = await Promise.all([
+    const [profilesRes, authListRes, tasksRes, projectsRes, settingsRes] = await Promise.all([
       admin.from('profiles').select('id, user_id, full_name, email, professional_identity, location, is_owner, created_at').order('created_at', { ascending: true }),
       admin.auth.admin.listUsers({ page: 1, perPage: 200 }),
       admin.from('tasks').select('user_id'),
       admin.from('projects').select('user_id'),
+      admin.from('user_settings').select('user_id, ui_preferences'),
     ]);
 
     if (profilesRes.error) throw new AppError(profilesRes.error.message, 500, 'DATABASE_ERROR');
     if (authListRes.error) throw new AppError(authListRes.error.message, 500, 'AUTH_ERROR');
 
     const authById = new Map((authListRes.data?.users ?? []).map((u) => [u.id, u]));
+    const trackById = new Map<string, string>();
+    for (const row of (settingsRes.data ?? []) as Array<{ user_id: string; ui_preferences?: Record<string, unknown> | null }>) {
+      const t = row.ui_preferences?.learning_track;
+      if (typeof t === 'string') trackById.set(row.user_id, t);
+    }
     const taskCounts = new Map<string, number>();
     for (const row of (tasksRes.data ?? []) as { user_id: string }[]) {
       taskCounts.set(row.user_id, (taskCounts.get(row.user_id) ?? 0) + 1);
@@ -67,6 +77,7 @@ export const adminUsersController = {
         location: p.location,
         is_owner: p.is_owner,
         active: !banned,
+        learning_track: trackById.get(p.user_id) ?? 'tech',
         created_at: p.created_at,
         last_sign_in_at: authUser?.last_sign_in_at ?? null,
         tasks_count: taskCounts.get(p.user_id) ?? 0,
@@ -116,7 +127,11 @@ export const adminUsersController = {
       throw new AppError(profErr.message, 500, 'PROFILE_CREATE_FAILED');
     }
 
-    await admin.from('user_settings').upsert({ user_id: newUserId }, { onConflict: 'user_id' });
+    const initialTrack = input.learning_track ?? 'tech';
+    await admin.from('user_settings').upsert(
+      { user_id: newUserId, ui_preferences: { learning_track: initialTrack } },
+      { onConflict: 'user_id' },
+    );
     logActivity(req, 'create', 'user', newUserId, { title: `${input.full_name} (${input.email.toLowerCase()})` });
 
     ok(
@@ -124,6 +139,7 @@ export const adminUsersController = {
       {
         ...profile,
         active: true,
+        learning_track: initialTrack,
         last_sign_in_at: null,
         tasks_count: 0,
         projects_count: 0,
@@ -169,6 +185,22 @@ export const adminUsersController = {
     if (Object.keys(profilePatch).length > 0) {
       const { error: profErr } = await admin.from('profiles').update(profilePatch).eq('user_id', targetId);
       if (profErr) throw new AppError(profErr.message, 400, 'DATABASE_ERROR');
+    }
+
+    if (input.learning_track !== undefined) {
+      const { data: existingSettings } = await admin
+        .from('user_settings')
+        .select('ui_preferences')
+        .eq('user_id', targetId)
+        .maybeSingle();
+      const mergedUi = {
+        ...((existingSettings?.ui_preferences as Record<string, unknown> | null) ?? {}),
+        learning_track: input.learning_track,
+      };
+      const { error: setErr } = await admin
+        .from('user_settings')
+        .upsert({ user_id: targetId, ui_preferences: mergedUi }, { onConflict: 'user_id' });
+      if (setErr) throw new AppError(setErr.message, 400, 'DATABASE_ERROR');
     }
 
     logActivity(req, 'update', 'user', targetId, { title: input.full_name ?? targetProfile.full_name });

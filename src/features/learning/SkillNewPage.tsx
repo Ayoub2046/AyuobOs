@@ -1,31 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
 import type { Skill } from '../../types';
 import { useToast } from '../../components/ui/Toast';
-
-const CATEGORIES = [
-  'Machine Learning',
-  'Deep Learning',
-  'Natural Language Processing',
-  'Python',
-  'Data Science',
-  'Software Engineering',
-  'Full-Stack Development',
-  'Research Methodology',
-  'Entrepreneurship',
-  'Graphic and UI/UX Design',
-];
-
-const TEMPLATES = [
-  { id: 'py', label: 'Python', icon: 'bi-filetype-py', color: '#2563eb', name: 'Python & NumPy', category: 'Python', level: 65, target: 95 },
-  { id: 'pytorch', label: 'PyTorch / AI', icon: 'bi-cpu-fill', color: '#7c3aed', name: 'PyTorch & Deep Learning', category: 'Deep Learning', level: 45, target: 90 },
-  { id: 'ts', label: 'TypeScript', icon: 'bi-code-square', color: '#0284c7', name: 'TypeScript & React', category: 'Full-Stack Development', level: 70, target: 95 },
-  { id: 'sql', label: 'SQL & Data', icon: 'bi-database-fill', color: '#16a34a', name: 'PostgreSQL & Analytics', category: 'Data Science', level: 60, target: 90 },
-  { id: 'design', label: 'UI/UX Design', icon: 'bi-palette-fill', color: '#f59e0b', name: 'Design Systems & Figma', category: 'Graphic and UI/UX Design', level: 55, target: 90 },
-  { id: 'writing', label: 'Research Writing', icon: 'bi-journal-richtext', color: '#0c2444', name: 'Academic Paper Writing', category: 'Research Methodology', level: 50, target: 95 },
-];
+import { resolveLearningTrack, TRACK_CONFIGS } from './learningTracks';
 
 function masteryTier(level: number): string {
   if (level >= 85) return 'Expert';
@@ -35,10 +15,20 @@ function masteryTier(level: number): string {
 }
 
 function SkillNewContent() {
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const trackCfg = TRACK_CONFIGS[track];
+  const CATEGORIES = trackCfg.categories;
+  const TEMPLATES = trackCfg.skillTemplates;
+
   const toast = useToast();
   const [selectedTpl, setSelectedTpl] = useState<string | null>(null);
   const [name, setName] = useState('');
-  const [category, setCategory] = useState('Software Engineering');
+  const [category, setCategory] = useState(CATEGORIES[0]);
+
+  useEffect(() => {
+    setCategory(trackCfg.categories[0]);
+  }, [track]);
   const [level, setLevel] = useState(40);
   const [targetLevel, setTargetLevel] = useState(90);
   const [assessedAt, setAssessedAt] = useState(new Date().toISOString().slice(0, 10));

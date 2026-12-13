@@ -7,6 +7,8 @@ import { getSupabase } from '../../services/supabase';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import Modal from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
+import type { LearningTrack } from '../../types';
+import { LEARNING_TRACK_OPTIONS, resolveLearningTrack } from '../learning/learningTracks';
 
 interface FormState {
   full_name: string;
@@ -32,7 +34,8 @@ export default function ProfilePage() {
 }
 
 function ProfilePageContent() {
-  const { profile, refreshProfile } = useAuth();
+  const { profile, settings, refreshProfile, updateSettings } = useAuth();
+  const activeTrack = resolveLearningTrack(profile, settings);
   const [form, setForm] = useState<FormState | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -303,6 +306,25 @@ function ProfilePageContent() {
                     <div className="col-md-4">
                       <label className="form-label small fw-semibold" htmlFor="pf-avatar">Avatar URL / path</label>
                       <input id="pf-avatar" className="form-control" value={form.avatar_url} onChange={(e) => setForm({ ...form, avatar_url: e.target.value })} />
+                    </div>
+                    <div className="col-12">
+                      <label className="form-label small fw-semibold" htmlFor="pf-track">Learning Hub Study Track</label>
+                      <select
+                        id="pf-track"
+                        className="form-select"
+                        value={activeTrack}
+                        onChange={(e) => {
+                          const nextTrack = e.target.value as LearningTrack;
+                          void updateSettings({ ui_preferences: { learning_track: nextTrack } })
+                            .then(() => toast.success('Study track updated', 'Your Learning Hub is now tailored to your field.'))
+                            .catch((err) => toast.error('Could not update study track', err instanceof Error ? err.message : undefined));
+                        }}
+                      >
+                        {LEARNING_TRACK_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>{opt.label} — {opt.desc}</option>
+                        ))}
+                      </select>
+                      <div className="form-text">Customizes your Learning Hub, courses, study sessions &amp; skills for your field of study.</div>
                     </div>
                     <div className="col-12">
                       <label className="form-label small fw-semibold" htmlFor="pf-bio">Bio</label>
