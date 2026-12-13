@@ -3,6 +3,7 @@ import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { bulkDeleteItems } from '../../services/bulkDelete';
 import type { Goal, GoalCategory, GoalMilestone } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
@@ -10,6 +11,7 @@ import ErrorBanner from '../../components/ui/ErrorBanner';
 import Modal from '../../components/ui/Modal';
 import PastelStatCard from '../../components/ui/PastelStatCard';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import { DoughnutChart, LineChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import ImportButton from '../../components/import/ImportButton';
@@ -268,6 +270,29 @@ function GoalsPageContent() {
     if (categoryFilter === 'All') return goals.items;
     return goals.items.filter((g) => g.category === categoryFilter);
   }, [goals.items, categoryFilter]);
+
+  const filteredIds = useMemo(() => filtered.map((g) => g.id), [filtered]);
+  const selection = useMultiSelect(filteredIds);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  async function deleteSelectedGoals() {
+    if (selection.count === 0) return;
+    try {
+      setBulkBusy(true);
+      const res = await bulkDeleteItems('goals', selection.selectedIds);
+      if (activeGoal && selection.selectedSet.has(activeGoal.id)) setActiveGoal(null);
+      selection.clear();
+      toast.success(
+        `Moved ${res.deleted} goal${res.deleted === 1 ? '' : 's'} to Recycle Bin`,
+        'You can restore them anytime from Recycle Bin.',
+      );
+      await Promise.all([goals.reload(), allMilestones.reload()]);
+    } catch (err) {
+      toast.error('Could not delete selected goals', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   const progressTrend = useMemo(() => {
     const now = new Date();
@@ -542,6 +567,17 @@ function GoalsPageContent() {
               </div>
             </div>
 
+            {!goals.loading && filtered.length > 0 && (
+              <BulkSelectBar
+                totalVisible={filtered.length}
+                selection={selection}
+                itemLabel="goals"
+                busy={bulkBusy}
+                onDeleteSelected={deleteSelectedGoals}
+                className="mb-3"
+              />
+            )}
+
             {goals.loading ? (
               <LoadingSkeleton cards={6} />
             ) : filtered.length === 0 ? (
@@ -558,11 +594,19 @@ function GoalsPageContent() {
                 {filtered.map((g) => {
                   const vis = goalVisual(g);
                   const pct = Math.round(Number(g.progress) || 0);
+                  const isChecked = selection.isSelected(g.id);
                   return (
                     <div className="col-12 col-md-6 col-xl-4" key={g.id}>
-                      <div className="goal-card-v2" style={{ borderLeftColor: vis.border }}>
+                      <div className={`goal-card-v2 ${isChecked ? 'selectable-card-selected' : ''}`} style={{ borderLeftColor: vis.border }}>
                         <div className="d-flex align-items-center justify-content-between gap-2 mb-2">
                           <div className="d-flex align-items-center gap-2">
+                            <input
+                              type="checkbox"
+                              className="form-check-input m-0 flex-shrink-0"
+                              checked={isChecked}
+                              aria-label={`Select ${g.title}`}
+                              onChange={() => selection.toggle(g.id)}
+                            />
                             <i className={`bi ${vis.icon}`} style={{ color: vis.iconColor, fontSize: '1.1rem' }} />
                             <span
                               className="badge rounded-pill fw-semibold"
@@ -637,7 +681,14 @@ function GoalsPageContent() {
                     const vis = goalVisual(g);
                     const pct = Math.round(Number(g.progress) || 0);
                     return (
-                      <div key={g.id} className="border border-ayuob rounded-3 p-3 d-flex flex-wrap align-items-center gap-3" style={{ borderLeft: `4px solid ${vis.border}` }}>
+                      <div key={g.id} className={`border border-ayuob rounded-3 p-3 d-flex flex-wrap align-items-center gap-3 ${selection.isSelected(g.id) ? 'selectable-card-selected' : ''}`} style={{ borderLeft: `4px solid ${vis.border}` }}>
+                        <input
+                          type="checkbox"
+                          className="form-check-input m-0 flex-shrink-0"
+                          checked={selection.isSelected(g.id)}
+                          aria-label={`Select ${g.title}`}
+                          onChange={() => selection.toggle(g.id)}
+                        />
                         <div className="flex-grow-1 min-w-0">
                           <div className="d-flex align-items-center gap-2">
                             <strong className="small text-truncate">{g.title}</strong>
@@ -667,13 +718,22 @@ function GoalsPageContent() {
               <div className="dash-card">
                 <div className="timeline">
                   {[...filtered].sort((a, b) => (a.target_date ?? '9999').localeCompare(b.target_date ?? '9999')).map((g) => (
-                    <div className="timeline-item" key={g.id}>
-                      <div className="d-flex align-items-center justify-content-between gap-2">
-                        <strong className="small">{g.title}</strong>
-                        <span className="small fw-semibold">{Math.round(Number(g.progress) || 0)}%</span>
-                      </div>
-                      <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
-                        {g.category} · {g.status} · {g.target_date ? `Target ${new Date(`${g.target_date}T00:00:00`).toLocaleDateString()}` : 'No target date'}
+                    <div className="timeline-item d-flex align-items-start gap-2" key={g.id}>
+                      <input
+                        type="checkbox"
+                        className="form-check-input mt-1 flex-shrink-0"
+                        checked={selection.isSelected(g.id)}
+                        aria-label={`Select ${g.title}`}
+                        onChange={() => selection.toggle(g.id)}
+                      />
+                      <div className="flex-grow-1 min-w-0">
+                        <div className="d-flex align-items-center justify-content-between gap-2">
+                          <strong className="small">{g.title}</strong>
+                          <span className="small fw-semibold">{Math.round(Number(g.progress) || 0)}%</span>
+                        </div>
+                        <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
+                          {g.category} · {g.status} · {g.target_date ? `Target ${new Date(`${g.target_date}T00:00:00`).toLocaleDateString()}` : 'No target date'}
+                        </div>
                       </div>
                     </div>
                   ))}

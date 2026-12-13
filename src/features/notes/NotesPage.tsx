@@ -6,6 +6,7 @@ import AppShell from '../../components/layout/AppShell';
 import { useAuth } from '../../hooks/useAuth';
 import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { bulkDeleteItems } from '../../services/bulkDelete';
 import type { Note, NoteCategory, Project, Task } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
@@ -13,6 +14,7 @@ import ErrorBanner from '../../components/ui/ErrorBanner';
 import Modal from '../../components/ui/Modal';
 import UserAvatar from '../../components/ui/UserAvatar';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import { useToast } from '../../components/ui/Toast';
 import ImportButton from '../../components/import/ImportButton';
 
@@ -177,6 +179,29 @@ function NotesPageContent() {
     () => visible.find((n) => n.id === selectedId) ?? visible[0] ?? null,
     [visible, selectedId],
   );
+
+  const visibleIds = useMemo(() => visible.map((n) => n.id), [visible]);
+  const selection = useMultiSelect(visibleIds);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  async function deleteSelectedNotes() {
+    if (selection.count === 0) return;
+    try {
+      setBulkBusy(true);
+      const res = await bulkDeleteItems('notes', selection.selectedIds);
+      if (selectedId && selection.selectedSet.has(selectedId)) setSelectedId(null);
+      selection.clear();
+      toast.success(
+        `Moved ${res.deleted} note${res.deleted === 1 ? '' : 's'} to Recycle Bin`,
+        'You can restore them anytime from Recycle Bin.',
+      );
+      await notes.reload();
+    } catch (err) {
+      toast.error('Could not delete selected notes', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -425,27 +450,45 @@ function NotesPageContent() {
                   action={<a href="/notes/new" className="btn btn-accent btn-sm text-decoration-none">Create note</a>}
                 />
               ) : (
-                <div className="d-flex flex-column gap-2" style={{ maxHeight: 650, overflowY: 'auto' }}>
-                  {visible.map((n) => {
-                    const st = categoryStyle(n.category);
-                    const isActive = selectedNote?.id === n.id;
-                    const snippet = n.content.replace(/[#*_>`]/g, '').replace(/\s+/g, ' ').trim();
-                    return (
-                      <div
-                        key={n.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setSelectedId(n.id)}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSelectedId(n.id); }}
-                        className={`note-list-item ${isActive ? 'active' : ''}`}
-                      >
-                        <div className="d-flex align-items-start gap-2">
-                          <span
-                            className="rounded-3 d-inline-flex align-items-center justify-content-center flex-shrink-0"
-                            style={{ width: 38, height: 38, background: st.bg, color: st.color, fontSize: '1rem' }}
-                          >
-                            <i className={`bi ${st.icon}`} />
-                          </span>
+                <>
+                  <BulkSelectBar
+                    totalVisible={visible.length}
+                    selection={selection}
+                    itemLabel="notes"
+                    busy={bulkBusy}
+                    onDeleteSelected={deleteSelectedNotes}
+                    className="mb-2"
+                  />
+                  <div className="d-flex flex-column gap-2" style={{ maxHeight: 650, overflowY: 'auto' }}>
+                    {visible.map((n) => {
+                      const st = categoryStyle(n.category);
+                      const isActive = selectedNote?.id === n.id;
+                      const isChecked = selection.isSelected(n.id);
+                      const snippet = n.content.replace(/[#*_>`]/g, '').replace(/\s+/g, ' ').trim();
+                      return (
+                        <div
+                          key={n.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setSelectedId(n.id)}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setSelectedId(n.id); }}
+                          className={`note-list-item ${isActive ? 'active' : ''} ${isChecked ? 'selectable-card-selected' : ''}`}
+                        >
+                          <div className="d-flex align-items-start gap-2">
+                            <input
+                              type="checkbox"
+                              className="form-check-input mt-2 flex-shrink-0"
+                              checked={isChecked}
+                              aria-label={`Select ${n.title}`}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => selection.toggle(n.id)}
+                            />
+                            <span
+                              className="rounded-3 d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                              style={{ width: 38, height: 38, background: st.bg, color: st.color, fontSize: '1rem' }}
+                            >
+                              <i className={`bi ${st.icon}`} />
+                            </span>
                           <div className="flex-grow-1 min-w-0">
                             <div className="d-flex align-items-start justify-content-between gap-1">
                               <div className="fw-bold small text-truncate">{n.title}</div>
@@ -480,9 +523,10 @@ function NotesPageContent() {
                           </div>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </div>
           </div>

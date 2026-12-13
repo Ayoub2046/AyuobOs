@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApiData, useApiList, useMutation } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { bulkDeleteItems } from '../../services/bulkDelete';
 import type { CalendarEvent, Project, Task, TaskStatus } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
 import ErrorBanner from '../../components/ui/ErrorBanner';
 import Modal from '../../components/ui/Modal';
 import PastelStatCard from '../../components/ui/PastelStatCard';
+import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import KanbanBoard from '../../components/tasks/KanbanBoard';
 import TaskCard from '../../components/tasks/TaskCard';
 import TaskForm from './TaskForm';
@@ -76,6 +78,7 @@ export default function TasksPage({
   const [defaultStatus, setDefaultStatus] = useState<TaskStatus>('To Do');
   const [statRange, setStatRange] = useState<7 | 30 | 90>(7);
   const [busy, setBusy] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const mutation = useMutation();
   const toast = useToast();
@@ -99,6 +102,27 @@ export default function TasksPage({
       && (!priority || t.priority === priority)
       && (!projectId || t.project_id === projectId);
   }), [tasks.items, search, status, priority, projectId]);
+
+  const visibleIds = useMemo(() => visible.map((t) => t.id), [visible]);
+  const selection = useMultiSelect(visibleIds);
+
+  async function deleteSelectedTasks() {
+    if (selection.count === 0) return;
+    try {
+      setBulkBusy(true);
+      const res = await bulkDeleteItems('tasks', selection.selectedIds);
+      selection.clear();
+      toast.success(
+        `Moved ${res.deleted} task${res.deleted === 1 ? '' : 's'} to Recycle Bin`,
+        'You can restore them anytime from Recycle Bin.',
+      );
+      await tasks.reload();
+    } catch (err) {
+      toast.error('Could not delete selected tasks', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   const projectNames = useMemo(
     () => Object.fromEntries(projects.items.map((p) => [p.id, p.name])),
@@ -329,6 +353,17 @@ export default function TasksPage({
 
           <ErrorBanner error={tasks.error || mutation.error} onRetry={() => void tasks.reload()} />
 
+          {!tasks.loading && !projects.loading && visible.length > 0 && view !== 'calendar' && (
+            <BulkSelectBar
+              totalVisible={visible.length}
+              selection={selection}
+              itemLabel="tasks"
+              busy={bulkBusy}
+              onDeleteSelected={deleteSelectedTasks}
+              className="mb-3"
+            />
+          )}
+
           {tasks.loading || projects.loading ? (
             <LoadingSkeleton cards={4} />
           ) : visible.length === 0 ? (
@@ -347,6 +382,8 @@ export default function TasksPage({
               <KanbanBoard
                 tasks={visible}
                 projectNames={projectNames}
+                selectedIds={selection.selectedSet}
+                onToggleSelect={selection.toggle}
                 onMove={move}
                 onChanged={() => void tasks.reload()}
                 onAddTask={(colStatus) => openNewWithStatus(colStatus)}
@@ -361,7 +398,14 @@ export default function TasksPage({
               <div className="row g-2">
                 {visible.map((t) => (
                   <div className="col-12 col-md-6" key={t.id}>
-                    <TaskCard task={t} projectName={projectNames[t.project_id ?? '']} onChanged={() => void tasks.reload()} />
+                    <TaskCard
+                      task={t}
+                      projectName={projectNames[t.project_id ?? '']}
+                      selectable
+                      selected={selection.isSelected(t.id)}
+                      onToggleSelect={selection.toggle}
+                      onChanged={() => void tasks.reload()}
+                    />
                   </div>
                 ))}
               </div>
@@ -414,10 +458,19 @@ export default function TasksPage({
               </div>
               <div className="timeline">
                 {[...visible].sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999')).map((t) => (
-                  <div className="timeline-item" key={t.id}>
-                    <a href={`/tasks/${t.id}`} className="fw-semibold small text-decoration-none">{t.title}</a>
-                    <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
-                      {t.status} · {t.priority} · {t.due_date ? `Due ${new Date(`${t.due_date}T00:00:00`).toLocaleDateString()}` : 'No due date'}
+                  <div className="timeline-item d-flex align-items-start gap-2" key={t.id}>
+                    <input
+                      type="checkbox"
+                      className="form-check-input mt-1 flex-shrink-0"
+                      checked={selection.isSelected(t.id)}
+                      onChange={() => selection.toggle(t.id)}
+                      aria-label={`Select ${t.title}`}
+                    />
+                    <div>
+                      <a href={`/tasks/${t.id}`} className="fw-semibold small text-decoration-none">{t.title}</a>
+                      <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
+                        {t.status} · {t.priority} · {t.due_date ? `Due ${new Date(`${t.due_date}T00:00:00`).toLocaleDateString()}` : 'No due date'}
+                      </div>
                     </div>
                   </div>
                 ))}

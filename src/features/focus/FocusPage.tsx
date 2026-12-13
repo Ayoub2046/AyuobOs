@@ -3,10 +3,12 @@ import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { bulkDeleteItems } from '../../services/bulkDelete';
 import type { FocusSession, Project, Task, UserSettings } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
 import Modal from '../../components/ui/Modal';
+import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import { DoughnutChart, LineChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 
@@ -191,6 +193,24 @@ function FocusPageContent() {
     () => sessions.items.filter((s) => s.completed && s.session_type !== 'short_break' && s.session_type !== 'long_break' && s.started_at.slice(0, 10) === todayKey).length,
     [sessions.items, todayKey],
   );
+  const sessionIds = useMemo(() => sessions.items.map((s) => s.id), [sessions.items]);
+  const sessionSelection = useMultiSelect(sessionIds);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  async function deleteSelectedSessions() {
+    if (sessionSelection.count === 0) return;
+    try {
+      setBulkBusy(true);
+      const res = await bulkDeleteItems('focus_sessions', sessionSelection.selectedIds);
+      sessionSelection.clear();
+      toast.success(`Moved ${res.deleted} focus session${res.deleted === 1 ? '' : 's'} to Recycle Bin`);
+      await Promise.all([sessions.reload(), stats.reload()]);
+    } catch (err) {
+      toast.error('Could not delete selected sessions', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
   const todayGoalPct = Math.min(100, Math.round((todayMinutes / dailyGoalMinutes) * 100));
 
   const focusMetrics = useMemo(() => {
@@ -641,24 +661,54 @@ function FocusPageContent() {
           {sessions.items.length === 0 ? (
             <EmptyState icon="bi-stopwatch" title="No sessions recorded" />
           ) : (
-            <div className="table-responsive">
-              <table className="table table-ayuob table-hover mb-0">
-                <thead>
-                  <tr><th>Type</th><th>Duration</th><th>Started</th><th>Project</th><th>Status</th></tr>
-                </thead>
-                <tbody>
-                  {sessions.items.map((s) => (
-                    <tr key={s.id}>
-                      <td className="text-capitalize">{s.session_type.replace('_', ' ')}</td>
-                      <td>{s.duration_minutes} min</td>
-                      <td>{new Date(s.started_at).toLocaleString()}</td>
-                      <td>{s.project_id ? projectNames[s.project_id] ?? '—' : '—'}</td>
-                      <td>{s.completed ? <span className="badge bg-success-subtle text-success-emphasis">Completed</span> : '—'}</td>
+            <>
+              <BulkSelectBar
+                totalVisible={sessions.items.length}
+                selection={sessionSelection}
+                itemLabel="sessions"
+                busy={bulkBusy}
+                onDeleteSelected={deleteSelectedSessions}
+                className="mb-3"
+              />
+              <div className="table-responsive">
+                <table className="table table-ayuob table-hover mb-0">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 38 }}>
+                        <input
+                          type="checkbox"
+                          className="form-check-input m-0"
+                          checked={sessionSelection.allSelected}
+                          onChange={sessionSelection.toggleAll}
+                          aria-label="Select all focus sessions"
+                        />
+                      </th>
+                      <th>Type</th><th>Duration</th><th>Started</th><th>Project</th><th>Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {sessions.items.map((s) => (
+                      <tr key={s.id} className={sessionSelection.isSelected(s.id) ? 'table-active' : undefined}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            className="form-check-input m-0"
+                            checked={sessionSelection.isSelected(s.id)}
+                            onChange={() => sessionSelection.toggle(s.id)}
+                            aria-label="Select focus session"
+                          />
+                        </td>
+                        <td className="text-capitalize">{s.session_type.replace('_', ' ')}</td>
+                        <td>{s.duration_minutes} min</td>
+                        <td>{new Date(s.started_at).toLocaleString()}</td>
+                        <td>{s.project_id ? projectNames[s.project_id] ?? '—' : '—'}</td>
+                        <td>{s.completed ? <span className="badge bg-success-subtle text-success-emphasis">Completed</span> : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </Modal>
     </AppShell>

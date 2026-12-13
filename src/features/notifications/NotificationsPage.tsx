@@ -3,10 +3,12 @@ import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { bulkDeleteItems } from '../../services/bulkDelete';
 import type { AppNotification } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
 import ErrorBanner from '../../components/ui/ErrorBanner';
+import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import { useToast } from '../../components/ui/Toast';
 
 type CategoryTab = 'all' | 'general' | 'tasks' | 'projects' | 'system' | 'others';
@@ -156,6 +158,26 @@ function NotificationsPageContent() {
   const safePage = Math.min(page, totalPages);
   const startIdx = (safePage - 1) * PAGE_SIZE;
   const pageItems = filtered.slice(startIdx, startIdx + PAGE_SIZE);
+
+  const pageIds = useMemo(() => pageItems.map((n) => n.id), [pageItems]);
+  const selection = useMultiSelect(pageIds);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  async function deleteSelectedNotifications() {
+    if (selection.count === 0) return;
+    try {
+      setBulkBusy(true);
+      const res = await bulkDeleteItems('notifications', selection.selectedIds);
+      const removedSet = new Set(selection.selectedIds);
+      allNotifications.setItems((prev) => prev.filter((x) => !removedSet.has(x.id)));
+      selection.clear();
+      toast.success(`Removed ${res.deleted} notification${res.deleted === 1 ? '' : 's'}`);
+    } catch (err) {
+      toast.error('Could not delete selected notifications', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   async function toggleRead(n: AppNotification, read: boolean) {
     try {
@@ -351,17 +373,36 @@ function NotificationsPageContent() {
               />
             </div>
           ) : (
-            <div className="d-flex flex-column gap-2">
-              {pageItems.map((n) => {
-                const vis = notifVisual[n.type] ?? notifVisual.system;
-                return (
-                  <div
-                    key={n.id}
-                    className={`notif-card-v2 ${!n.read ? 'is-unread' : ''}`}
-                    style={{ ['--notif-stripe' as string]: vis.stripe }}
-                  >
+            <>
+              <BulkSelectBar
+                totalVisible={pageItems.length}
+                selection={selection}
+                itemLabel="notifications"
+                busy={bulkBusy}
+                archivesToRecycleBin={false}
+                onDeleteSelected={deleteSelectedNotifications}
+                className="mb-2"
+              />
+              <div className="d-flex flex-column gap-2">
+                {pageItems.map((n) => {
+                  const vis = notifVisual[n.type] ?? notifVisual.system;
+                  const isChecked = selection.isSelected(n.id);
+                  return (
                     <div
-                      className="d-flex align-items-center gap-3 flex-grow-1 min-w-0 cursor-pointer"
+                      key={n.id}
+                      className={`notif-card-v2 ${!n.read ? 'is-unread' : ''} ${isChecked ? 'selectable-card-selected' : ''}`}
+                      style={{ ['--notif-stripe' as string]: vis.stripe }}
+                    >
+                      <input
+                        type="checkbox"
+                        className="form-check-input m-0 flex-shrink-0 me-1"
+                        checked={isChecked}
+                        aria-label={`Select notification ${n.title}`}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => selection.toggle(n.id)}
+                      />
+                      <div
+                        className="d-flex align-items-center gap-3 flex-grow-1 min-w-0 cursor-pointer"
                       role="button"
                       tabIndex={0}
                       onClick={() => {
@@ -438,8 +479,9 @@ function NotificationsPageContent() {
                     </div>
                   </div>
                 );
-              })}
-            </div>
+                })}
+              </div>
+            </>
           )}
 
           {/* Pagination Footer */}

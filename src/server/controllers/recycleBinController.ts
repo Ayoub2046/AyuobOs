@@ -1,12 +1,13 @@
 import type { Request, Response } from 'express';
 import {
+  bulkDeleteRecords,
   countRecycleBinItems,
   emptyRecycleBin,
   listRecycleBinItems,
   permanentlyDeleteRecycleBinItem,
   restoreRecycleBinItem,
 } from '../services/recycleBin.js';
-import { ok } from '../utils/response.js';
+import { AppError, ok } from '../utils/response.js';
 import { parseId } from '../utils/validate.js';
 
 export const recycleBinController = {
@@ -68,6 +69,16 @@ export const recycleBinController = {
   async empty(req: Request, res: Response) {
     const ids = Array.isArray(req.body?.ids) ? (req.body.ids as string[]) : undefined;
     const result = await emptyRecycleBin(req.userId, ids);
+    ok(res, result);
+  },
+
+  async bulkDelete(req: Request, res: Response) {
+    const table = typeof req.body?.table === 'string' ? req.body.table.trim() : '';
+    const ids = Array.isArray(req.body?.ids) ? (req.body.ids as string[]) : [];
+    if (!table || ids.length === 0) {
+      throw new AppError('Select at least one item to delete.', 400, 'VALIDATION_ERROR');
+    }
+    const result = await bulkDeleteRecords(table, ids, req.userId, req);
     ok(res, result);
   },
 };

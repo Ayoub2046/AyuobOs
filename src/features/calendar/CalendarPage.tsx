@@ -3,6 +3,7 @@ import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { bulkDeleteItems } from '../../services/bulkDelete';
 import type { CalendarEvent, CalendarEventType, Project, Task } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
@@ -10,6 +11,7 @@ import ErrorBanner from '../../components/ui/ErrorBanner';
 import Modal from '../../components/ui/Modal';
 import PastelStatCard from '../../components/ui/PastelStatCard';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import { DoughnutChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import ImportButton from '../../components/import/ImportButton';
@@ -239,6 +241,31 @@ function CalendarPageContent() {
       .filter((e) => localDateKey(new Date(e.start_at)).startsWith(monthPrefix))
       .sort((a, b) => a.start_at.localeCompare(b.start_at));
   }, [events.items, cursor]);
+
+  const selectableEventIds = useMemo(
+    () => (view === 'day' ? selectedDayEvents : agendaEvents).map((e) => e.id),
+    [view, selectedDayEvents, agendaEvents],
+  );
+  const eventSelection = useMultiSelect(selectableEventIds);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  async function deleteSelectedEvents() {
+    if (eventSelection.count === 0) return;
+    try {
+      setBulkBusy(true);
+      const res = await bulkDeleteItems('calendar_events', eventSelection.selectedIds);
+      eventSelection.clear();
+      toast.success(
+        `Moved ${res.deleted} event${res.deleted === 1 ? '' : 's'} to Recycle Bin`,
+        'You can restore them anytime from Recycle Bin.',
+      );
+      await reloadEvents();
+    } catch (err) {
+      toast.error('Could not delete selected events', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   function openNew(date?: Date) {
     const d = date ?? selectedDateObj;
@@ -550,30 +577,47 @@ function CalendarPageContent() {
                     action={<a href="/calendar/new" className="btn btn-accent btn-sm text-decoration-none">Add Event</a>}
                   />
                 ) : (
-                  <div className="d-flex flex-column gap-2">
-                    {selectedDayEvents.map((ev) => {
-                      const st = eventStyle(ev.type);
-                      return (
-                        <div key={ev.id} className="border border-ayuob rounded-3 p-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                          <div className="d-flex align-items-center gap-3 min-w-0">
-                            <span className="notif-ico" style={{ background: st.bg, color: st.color }}>
-                              <i className={`bi ${st.icon}`} />
-                            </span>
-                            <div className="min-w-0">
-                              <div className="fw-bold small text-truncate">{ev.title}</div>
-                              <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
-                                {formatTimeRange(ev)}{ev.location ? ` · ${ev.location}` : ''}
+                  <>
+                    <BulkSelectBar
+                      totalVisible={selectedDayEvents.length}
+                      selection={eventSelection}
+                      itemLabel="events"
+                      busy={bulkBusy}
+                      onDeleteSelected={deleteSelectedEvents}
+                      className="mb-3"
+                    />
+                    <div className="d-flex flex-column gap-2">
+                      {selectedDayEvents.map((ev) => {
+                        const st = eventStyle(ev.type);
+                        return (
+                          <div key={ev.id} className={`border border-ayuob rounded-3 p-3 d-flex flex-wrap align-items-center justify-content-between gap-2 ${eventSelection.isSelected(ev.id) ? 'selectable-card-selected' : ''}`}>
+                            <div className="d-flex align-items-center gap-3 min-w-0">
+                              <input
+                                type="checkbox"
+                                className="form-check-input m-0 flex-shrink-0"
+                                checked={eventSelection.isSelected(ev.id)}
+                                aria-label={`Select ${ev.title}`}
+                                onChange={() => eventSelection.toggle(ev.id)}
+                              />
+                              <span className="notif-ico" style={{ background: st.bg, color: st.color }}>
+                                <i className={`bi ${st.icon}`} />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="fw-bold small text-truncate">{ev.title}</div>
+                                <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
+                                  {formatTimeRange(ev)}{ev.location ? ` · ${ev.location}` : ''}
+                                </div>
                               </div>
                             </div>
+                            <div className="d-flex align-items-center gap-2">
+                              <span className="badge rounded-pill" style={{ background: st.bg, color: st.color }}>{ev.type}</span>
+                              <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => openEdit(ev)}><i className="bi bi-pencil" /></button>
+                            </div>
                           </div>
-                          <div className="d-flex align-items-center gap-2">
-                            <span className="badge rounded-pill" style={{ background: st.bg, color: st.color }}>{ev.type}</span>
-                            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => openEdit(ev)}><i className="bi bi-pencil" /></button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  </>
                 )
               ) : agendaEvents.length === 0 ? (
                 <EmptyState
@@ -583,17 +627,33 @@ function CalendarPageContent() {
                   action={<a href="/calendar/new" className="btn btn-accent btn-sm text-decoration-none">Add Event</a>}
                 />
               ) : (
-                <div className="d-flex flex-column gap-2">
-                  {agendaEvents.map((ev) => {
-                    const st = eventStyle(ev.type);
-                    const d = new Date(ev.start_at);
-                    return (
-                      <div key={ev.id} className="border border-ayuob rounded-3 p-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                        <div className="d-flex align-items-center gap-3 min-w-0">
-                          <span className="event-date">
-                            <span className="day">{d.getDate()}</span>
-                            <span className="month">{MONTHS[d.getMonth()]}</span>
-                          </span>
+                <>
+                  <BulkSelectBar
+                    totalVisible={agendaEvents.length}
+                    selection={eventSelection}
+                    itemLabel="events"
+                    busy={bulkBusy}
+                    onDeleteSelected={deleteSelectedEvents}
+                    className="mb-3"
+                  />
+                  <div className="d-flex flex-column gap-2">
+                    {agendaEvents.map((ev) => {
+                      const st = eventStyle(ev.type);
+                      const d = new Date(ev.start_at);
+                      return (
+                        <div key={ev.id} className={`border border-ayuob rounded-3 p-3 d-flex flex-wrap align-items-center justify-content-between gap-2 ${eventSelection.isSelected(ev.id) ? 'selectable-card-selected' : ''}`}>
+                          <div className="d-flex align-items-center gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              className="form-check-input m-0 flex-shrink-0"
+                              checked={eventSelection.isSelected(ev.id)}
+                              aria-label={`Select ${ev.title}`}
+                              onChange={() => eventSelection.toggle(ev.id)}
+                            />
+                            <span className="event-date">
+                              <span className="day">{d.getDate()}</span>
+                              <span className="month">{MONTHS[d.getMonth()]}</span>
+                            </span>
                           <div className="min-w-0">
                             <div className="fw-bold small text-truncate">{ev.title}</div>
                             <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
@@ -619,9 +679,10 @@ function CalendarPageContent() {
                           />
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </div>
 

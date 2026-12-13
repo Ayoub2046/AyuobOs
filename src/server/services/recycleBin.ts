@@ -779,3 +779,60 @@ export async function emptyRecycleBin(userId: string, ids?: string[]): Promise<{
   deleted += fb?.length ?? 0;
   return { deleted };
 }
+
+const BULK_DELETABLE_TABLES = new Set<string>([...Object.keys(RESTORABLE_TABLES), 'notifications']);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Owner-scoped bulk delete across any allowlisted workspace table.
+ * Automatically archives every restorable item (plus its children) into the Recycle Bin before deleting.
+ */
+export async function bulkDeleteRecords(
+  table: string,
+  ids: string[],
+  userId: string,
+  req: Request,
+): Promise<{ deleted: number; archived: boolean }> {
+  if (!BULK_DELETABLE_TABLES.has(table)) {
+    throw new AppError(`Bulk delete is not supported for "${table}".`, 400, 'INVALID_TABLE');
+  }
+  const uniqueIds = [...new Set(ids.filter((id) => typeof id === 'string' && UUID_RE.test(id)))].slice(0, 200);
+  if (uniqueIds.length === 0) {
+    return { deleted: 0, archived: isRestorableTable(table) };
+  }
+
+  const db = getAdmin();
+  const { data: rows, error: fetchErr } = await db
+    .from(table)
+    .select('*')
+    .in('id', uniqueIds)
+    .eq('user_id', userId);
+
+  if (fetchErr) throw new AppError(fetchErr.message, 500, 'DATABASE_ERROR');
+  const ownedRows = (rows ?? []) as Array<Record<string, unknown>>;
+  if (ownedRows.length === 0) {
+    return { deleted: 0, archived: isRestorableTable(table) };
+  }
+
+  const restorable = isRestorableTable(table);
+  if (restorable) {
+    for (const row of ownedRows) {
+      await archiveBeforeDelete(table, row, userId);
+    }
+  }
+
+  const ownedIds = ownedRows.map((r) => String(r.id));
+  const { error: delErr } = await db
+    .from(table)
+    .delete()
+    .in('id', ownedIds)
+    .eq('user_id', userId);
+
+  if (delErr) throw new AppError(delErr.message, 500, 'DATABASE_ERROR');
+
+  const entityLabel = RESTORABLE_TABLES[table]?.entityType ?? table;
+  logActivity(req, 'bulk_delete', entityLabel, null, { count: ownedIds.length, table });
+
+  return { deleted: ownedIds.length, archived: restorable };
+}
+

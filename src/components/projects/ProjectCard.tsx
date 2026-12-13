@@ -80,10 +80,20 @@ function progressBarColor(status: ProjectStatus, progress: number): string {
 interface ProjectCardProps {
   project: Project;
   view?: 'grid' | 'list';
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (projectId: string) => void;
   onChanged?: () => void;
 }
 
-export default function ProjectCard({ project, view = 'grid', onChanged }: ProjectCardProps) {
+export default function ProjectCard({
+  project,
+  view = 'grid',
+  selectable = false,
+  selected = false,
+  onToggleSelect,
+  onChanged,
+}: ProjectCardProps) {
   const toast = useToast();
   const { settings, updateSettings } = useAuth();
   const starredIds = settings?.ui_preferences?.starred_projects ?? [];
@@ -193,7 +203,7 @@ export default function ProjectCard({ project, view = 'grid', onChanged }: Proje
   }
 
   return (
-    <div className="project-card-v2">
+    <div className={`project-card-v2 ${selected ? 'selectable-card-selected' : ''}`}>
       {/* Cover banner */}
       <div className="position-relative">
         <input
@@ -203,6 +213,22 @@ export default function ProjectCard({ project, view = 'grid', onChanged }: Proje
           className="d-none"
           onChange={(e) => void handlePhotoPick(e)}
         />
+        {selectable && onToggleSelect && (
+          <button
+            type="button"
+            className={`project-select-check ${selected ? 'is-selected' : ''}`}
+            aria-label={selected ? `Deselect ${project.name}` : `Select ${project.name}`}
+            aria-pressed={selected}
+            title={selected ? 'Selected' : 'Select project'}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleSelect(project.id);
+            }}
+          >
+            <i className="bi bi-check-lg" style={{ fontSize: '0.82rem' }} />
+          </button>
+        )}
         <a href={`/projects/${project.id}`} className="project-cover text-decoration-none" style={hasImage ? undefined : { background: theme.gradient }}>
           <button
             type="button"

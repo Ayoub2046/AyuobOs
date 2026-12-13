@@ -18,13 +18,15 @@ const columns: {
 interface KanbanBoardProps {
   tasks: Task[];
   projectNames?: Record<string, string>;
+  selectedIds?: Set<string>;
+  onToggleSelect?: (taskId: string) => void;
   onMove: (taskId: string, status: TaskStatus) => Promise<void>;
   onChanged?: () => void;
   onAddTask?: (status: TaskStatus) => void;
   onViewCompleted?: () => void;
 }
 
-export default function KanbanBoard({ tasks, projectNames, onMove, onChanged, onAddTask, onViewCompleted }: KanbanBoardProps) {
+export default function KanbanBoard({ tasks, projectNames, selectedIds, onToggleSelect, onMove, onChanged, onAddTask, onViewCompleted }: KanbanBoardProps) {
   const [dragOver, setDragOver] = useState<TaskStatus | null>(null);
   const [moving, setMoving] = useState(false);
 
@@ -83,6 +85,9 @@ export default function KanbanBoard({ tasks, projectNames, onMove, onChanged, on
                   task={task}
                   draggable
                   compact
+                  selectable={Boolean(onToggleSelect)}
+                  selected={Boolean(selectedIds?.has(task.id))}
+                  onToggleSelect={onToggleSelect}
                   projectName={task.project_id ? projectNames?.[task.project_id] : undefined}
                   onChanged={onChanged}
                 />

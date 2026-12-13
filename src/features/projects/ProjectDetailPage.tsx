@@ -4,6 +4,7 @@ import AppShell from '../../components/layout/AppShell';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
+import { bulkDeleteItems } from '../../services/bulkDelete';
 import {
   PROJECT_IMAGE_ACCEPT,
   uploadAndSaveProjectImage,
@@ -16,6 +17,7 @@ import ErrorBanner from '../../components/ui/ErrorBanner';
 import ProgressBar from '../../components/ui/ProgressBar';
 import Modal from '../../components/ui/Modal';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import { useToast } from '../../components/ui/Toast';
 import ProjectForm from './ProjectForm';
 import TaskCard from '../../components/tasks/TaskCard';
@@ -402,6 +404,26 @@ function ProjectDetailPageContent({ id }: { id: string }) {
     () => milestones.items.filter((m) => m.completed).length,
     [milestones.items],
   );
+
+  const taskIds = useMemo(() => tasks.items.map((t) => t.id), [tasks.items]);
+  const taskSelection = useMultiSelect(taskIds);
+  const [bulkDeletingTasks, setBulkDeletingTasks] = useState(false);
+
+  async function deleteSelectedProjectTasks() {
+    if (taskSelection.count === 0) return;
+    try {
+      setBulkDeletingTasks(true);
+      const res = await bulkDeleteItems('tasks', taskSelection.selectedIds);
+      taskSelection.clear();
+      toast.success(`Moved ${res.deleted} task${res.deleted === 1 ? '' : 's'} to Recycle Bin`);
+      await tasks.reload();
+      await project.reload();
+    } catch (err) {
+      toast.error('Could not delete selected tasks', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkDeletingTasks(false);
+    }
+  }
 
   async function addMilestone(e: React.FormEvent) {
     e.preventDefault();
@@ -1467,18 +1489,31 @@ function ProjectDetailPageContent({ id }: { id: string }) {
                   message="Add tasks above to break this project into actionable steps."
                 />
               ) : (
-                <div className="d-flex flex-column gap-2">
-                  {tasks.items.map((t) => (
-                    <TaskCard
-                      key={t.id}
-                      task={t}
-                      onChanged={() => {
-                        void tasks.reload();
-                        void project.reload();
-                      }}
-                    />
-                  ))}
-                </div>
+                <>
+                  <BulkSelectBar
+                    totalVisible={tasks.items.length}
+                    selection={taskSelection}
+                    itemLabel="tasks"
+                    busy={bulkDeletingTasks}
+                    onDeleteSelected={deleteSelectedProjectTasks}
+                    className="mb-3"
+                  />
+                  <div className="d-flex flex-column gap-2">
+                    {tasks.items.map((t) => (
+                      <TaskCard
+                        key={t.id}
+                        task={t}
+                        selectable
+                        selected={taskSelection.isSelected(t.id)}
+                        onToggleSelect={taskSelection.toggle}
+                        onChanged={() => {
+                          void tasks.reload();
+                          void project.reload();
+                        }}
+                      />
+                    ))}
+                  </div>
+                </>
               )}
             </div>
           )}

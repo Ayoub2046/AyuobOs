@@ -3912,6 +3912,61 @@ button.proj-detail-kpi:hover {
   font-size: 0.68rem;
 }
 
+/* ============================================================================
+   Multi-Select Bulk Delete Bar & Card Selection Checkboxes
+   ============================================================================ */
+.bulk-select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: var(--ayuob-card);
+  border: 1px solid var(--ayuob-border);
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.bulk-select-bar.has-selection {
+  border-color: #84cc16;
+  background: linear-gradient(90deg, rgba(163, 242, 43, 0.12) 0%, var(--ayuob-card) 60%);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+.selectable-card-selected {
+  outline: 2px solid #84cc16 !important;
+  outline-offset: -1px;
+  box-shadow: 0 8px 22px rgba(132, 204, 22, 0.18) !important;
+}
+.project-select-check {
+  position: absolute;
+  top: 8px;
+  left: 42px;
+  z-index: 4;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(8, 23, 43, 0.62);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: transparent;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+.project-select-check:hover {
+  transform: scale(1.06);
+  border-color: #a3f22b;
+}
+.project-select-check.is-selected {
+  background: #84e61f;
+  border-color: #84e61f;
+  color: #08172b;
+}
+
+
 
 
 

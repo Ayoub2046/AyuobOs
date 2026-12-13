@@ -56,10 +56,22 @@ interface TaskCardProps {
   projectName?: string;
   draggable?: boolean;
   compact?: boolean;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (taskId: string) => void;
   onChanged?: () => void;
 }
 
-export default function TaskCard({ task, projectName, draggable = false, compact = false, onChanged }: TaskCardProps) {
+export default function TaskCard({
+  task,
+  projectName,
+  draggable = false,
+  compact = false,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
+  onChanged,
+}: TaskCardProps) {
   const toast = useToast();
   const { profile } = useAuth();
   const today = new Date().toISOString().slice(0, 10);
@@ -86,7 +98,7 @@ export default function TaskCard({ task, projectName, draggable = false, compact
 
   return (
     <div
-      className={`task-card-v2 ${draggable ? '' : 'cursor-default'}`}
+      className={`task-card-v2 ${draggable ? '' : 'cursor-default'} ${selected ? 'selectable-card-selected' : ''}`}
       draggable={draggable}
       onDragStart={(e) => {
         if (draggable) {
@@ -98,6 +110,16 @@ export default function TaskCard({ task, projectName, draggable = false, compact
       onDragEnd={(e) => e.currentTarget.classList.remove('dragging')}
     >
       <div className="d-flex align-items-start gap-2">
+        {selectable && onToggleSelect && (
+          <input
+            type="checkbox"
+            className="form-check-input mt-1 flex-shrink-0"
+            checked={selected}
+            aria-label={`Select ${task.title}`}
+            onClick={(e) => e.stopPropagation()}
+            onChange={() => onToggleSelect(task.id)}
+          />
+        )}
         <span className={`task-card-ico ${visual.iconBg}`} aria-hidden="true">
           <i className={`bi ${visual.icon}`} />
         </span>

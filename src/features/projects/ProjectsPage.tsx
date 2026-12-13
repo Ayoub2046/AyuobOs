@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useApiList, useMutation } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { bulkDeleteItems } from '../../services/bulkDelete';
 import type { ActivityLog, Priority, Project, ProjectStatus } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
@@ -10,6 +11,7 @@ import DataTable, { type Column } from '../../components/ui/DataTable';
 import ProjectCard from '../../components/projects/ProjectCard';
 import ProjectThumb from '../../components/projects/ProjectThumb';
 import PastelStatCard from '../../components/ui/PastelStatCard';
+import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import { DoughnutChart, GroupedBarChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import { PROJECT_IMAGE_ACCEPT, uploadAndSaveProjectImage } from '../../services/projectImage';
@@ -87,6 +89,7 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
   const [category, setCategory] = useState('');
   const [dragOver, setDragOver] = useState<ProjectStatus | null>(null);
   const [uploadingProjectId, setUploadingProjectId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const listFileRef = useRef<HTMLInputElement | null>(null);
   const pendingUploadProjectRef = useRef<Project | null>(null);
   const mutation = useMutation();
@@ -127,6 +130,27 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
       && (!priority || p.priority === priority)
       && (!category || p.category === category);
   }), [items, search, status, priority, category]);
+
+  const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
+  const selection = useMultiSelect(visibleIds);
+
+  async function deleteSelectedProjects() {
+    if (selection.count === 0) return;
+    try {
+      setBulkBusy(true);
+      const res = await bulkDeleteItems('projects', selection.selectedIds);
+      selection.clear();
+      toast.success(
+        `Moved ${res.deleted} project${res.deleted === 1 ? '' : 's'} to Recycle Bin`,
+        'You can restore them anytime from Recycle Bin.',
+      );
+      await reload();
+    } catch (err) {
+      toast.error('Could not delete selected projects', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   const metrics = useMemo(() => {
     const total = items.length;
@@ -190,6 +214,19 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
   }
 
   const columns: Column<Project>[] = [
+    {
+      key: 'select',
+      header: '',
+      render: (p) => (
+        <input
+          type="checkbox"
+          className="form-check-input m-0"
+          checked={selection.isSelected(p.id)}
+          aria-label={`Select ${p.name}`}
+          onChange={() => selection.toggle(p.id)}
+        />
+      ),
+    },
     {
       key: 'name',
       header: 'Project',
@@ -303,6 +340,17 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
             </div>
           )}
 
+          {!loading && visible.length > 0 && (
+            <BulkSelectBar
+              totalVisible={visible.length}
+              selection={selection}
+              itemLabel="projects"
+              busy={bulkBusy}
+              onDeleteSelected={deleteSelectedProjects}
+              className="mb-3"
+            />
+          )}
+
           {loading ? (
             <LoadingSkeleton cards={6} />
           ) : visible.length === 0 ? (
@@ -320,7 +368,13 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
             <div className="row g-3 mb-3">
               {visible.map((p) => (
                 <div className="col-12 col-md-6 col-xl-4" key={p.id}>
-                  <ProjectCard project={p} onChanged={() => void reload()} />
+                  <ProjectCard
+                    project={p}
+                    selectable
+                    selected={selection.isSelected(p.id)}
+                    onToggleSelect={selection.toggle}
+                    onChanged={() => void reload()}
+                  />
                 </div>
               ))}
             </div>
@@ -349,8 +403,15 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
                     <span className="badge bg-body-tertiary text-muted-ayuob">{visible.filter((p) => p.status === s).length}</span>
                   </div>
                   {visible.filter((p) => p.status === s).map((p) => (
-                    <div key={p.id} className="task-card" draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', p.id)}>
+                    <div key={p.id} className={`task-card ${selection.isSelected(p.id) ? 'selectable-card-selected' : ''}`} draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', p.id)}>
                       <div className="d-flex align-items-center gap-2">
+                        <input
+                          type="checkbox"
+                          className="form-check-input m-0 flex-shrink-0"
+                          checked={selection.isSelected(p.id)}
+                          aria-label={`Select ${p.name}`}
+                          onChange={() => selection.toggle(p.id)}
+                        />
                         <ProjectThumb project={p} size={30} radius={8} />
                         <div className="min-w-0">
                           <a className="small fw-semibold text-decoration-none d-block text-truncate" href={`/projects/${p.id}`}>{p.name}</a>
@@ -378,17 +439,35 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
               </div>
               <div className="timeline">
                 {[...visible].filter((p) => p.deadline).sort((a, b) => (a.deadline ?? '').localeCompare(b.deadline ?? '')).map((p) => (
-                  <div className="timeline-item" key={p.id}>
-                    <a href={`/projects/${p.id}`} className="fw-semibold small">{p.name}</a>
-                    <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
-                      {p.status} · due {new Date(p.deadline!).toLocaleDateString()}
+                  <div className="timeline-item d-flex align-items-start gap-2" key={p.id}>
+                    <input
+                      type="checkbox"
+                      className="form-check-input mt-1 flex-shrink-0"
+                      checked={selection.isSelected(p.id)}
+                      aria-label={`Select ${p.name}`}
+                      onChange={() => selection.toggle(p.id)}
+                    />
+                    <div>
+                      <a href={`/projects/${p.id}`} className="fw-semibold small">{p.name}</a>
+                      <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
+                        {p.status} · due {new Date(p.deadline!).toLocaleDateString()}
+                      </div>
                     </div>
                   </div>
                 ))}
                 {visible.filter((p) => !p.deadline).map((p) => (
-                  <div className="timeline-item" key={p.id}>
-                    <a href={`/projects/${p.id}`} className="fw-semibold small">{p.name}</a>
-                    <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>No deadline set</div>
+                  <div className="timeline-item d-flex align-items-start gap-2" key={p.id}>
+                    <input
+                      type="checkbox"
+                      className="form-check-input mt-1 flex-shrink-0"
+                      checked={selection.isSelected(p.id)}
+                      aria-label={`Select ${p.name}`}
+                      onChange={() => selection.toggle(p.id)}
+                    />
+                    <div>
+                      <a href={`/projects/${p.id}`} className="fw-semibold small">{p.name}</a>
+                      <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>No deadline set</div>
+                    </div>
                   </div>
                 ))}
               </div>

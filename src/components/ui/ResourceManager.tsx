@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { api } from '../../services/api';
+import { bulkDeleteItems, tableFromApiPath } from '../../services/bulkDelete';
 import { useApiList } from '../../hooks/useApi';
 import type { QueryParams } from '../../services/api';
 import LoadingSkeleton from './LoadingSkeleton';
@@ -7,6 +8,7 @@ import EmptyState from './EmptyState';
 import ErrorBanner from './ErrorBanner';
 import Modal from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
+import BulkSelectBar, { useMultiSelect } from './BulkSelectBar';
 import { useToast } from './Toast';
 import ImportButton from '../import/ImportButton';
 import type { ImportEntityKey } from '../../features/import/importSchemas';
@@ -61,7 +63,38 @@ export default function ResourceManager<T extends { id: string }>({ title, path,
   const [form, setForm] = useState<Record<string, unknown>>(() => initialForm(fields, initial));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const toast = useToast();
+
+  const visibleIds = useMemo(() => list.items.map((r) => r.id), [list.items]);
+  const selection = useMultiSelect(visibleIds);
+
+  async function deleteSelected() {
+    if (selection.count === 0) return;
+    try {
+      setBulkBusy(true);
+      const table = tableFromApiPath(path);
+      if (table) {
+        const res = await bulkDeleteItems(table, selection.selectedIds);
+        toast.success(
+          `Moved ${res.deleted} ${title.toLowerCase()} to Recycle Bin`,
+          res.archived ? 'You can restore them anytime from Recycle Bin.' : undefined,
+        );
+      } else {
+        for (const id of selection.selectedIds) {
+          await api.del(`${path}/${id}`);
+        }
+        toast.success(`Deleted ${selection.count} ${title.toLowerCase()}`);
+      }
+      selection.clear();
+      await list.reload();
+      onChanged?.();
+    } catch (err) {
+      toast.error('Could not delete selected items', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   function openNew() { setEditingId(null); setForm(initialForm(fields, initial)); setError(null); setOpen(true); }
   function openEdit(row: T) {
@@ -134,18 +167,51 @@ export default function ResourceManager<T extends { id: string }>({ title, path,
             action={createHref ? <a href={createHref} className="btn btn-accent btn-sm text-decoration-none">Create</a> : <button className="btn btn-accent btn-sm" onClick={openNew}>Create</button>}
           />
         ) : (
-          <div className="table-responsive"><table className="table table-ayuob table-hover align-middle mb-0">
-            <thead><tr>{columns.map((c) => <th key={c.key}>{c.label}</th>)}<th className="text-end">Actions</th></tr></thead>
-            <tbody>{list.items.map((row) => (
-              <tr key={row.id}>
-                {columns.map((c) => <td key={c.key}>{c.render ? c.render(row) : String((row as Record<string, unknown>)[c.key] ?? '—')}</td>)}
-                <td className="text-end">
-                  <button className="btn btn-sm btn-outline-secondary" aria-label="Edit" onClick={() => openEdit(row)}><i className="bi bi-pencil" /></button>{' '}
-                  <ConfirmDialog title={`Delete ${title.toLowerCase().replace(/s$/, '')}?`} message="This will be permanently deleted." danger onConfirm={async () => { await api.del(`${path}/${row.id}`); await list.reload(); onChanged?.(); }} trigger={(open) => <button className="btn btn-sm btn-outline-danger" aria-label="Delete" onClick={open}><i className="bi bi-trash" /></button>} />
-                </td>
-              </tr>
-            ))}</tbody>
-          </table></div>
+          <>
+            <BulkSelectBar
+              totalVisible={list.items.length}
+              selection={selection}
+              itemLabel={title.toLowerCase()}
+              busy={bulkBusy}
+              onDeleteSelected={deleteSelected}
+              className="mb-3"
+            />
+            <div className="table-responsive"><table className="table table-ayuob table-hover align-middle mb-0">
+              <thead>
+                <tr>
+                  <th style={{ width: 38 }}>
+                    <input
+                      type="checkbox"
+                      className="form-check-input m-0"
+                      checked={selection.allSelected}
+                      onChange={selection.toggleAll}
+                      aria-label={`Select all ${title.toLowerCase()}`}
+                    />
+                  </th>
+                  {columns.map((c) => <th key={c.key}>{c.label}</th>)}
+                  <th className="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody>{list.items.map((row) => (
+                <tr key={row.id} className={selection.isSelected(row.id) ? 'table-active' : undefined}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      className="form-check-input m-0"
+                      checked={selection.isSelected(row.id)}
+                      onChange={() => selection.toggle(row.id)}
+                      aria-label={`Select row ${row.id}`}
+                    />
+                  </td>
+                  {columns.map((c) => <td key={c.key}>{c.render ? c.render(row) : String((row as Record<string, unknown>)[c.key] ?? '—')}</td>)}
+                  <td className="text-end">
+                    <button className="btn btn-sm btn-outline-secondary" aria-label="Edit" onClick={() => openEdit(row)}><i className="bi bi-pencil" /></button>{' '}
+                    <ConfirmDialog title={`Move ${title.toLowerCase().replace(/s$/, '')} to Recycle Bin?`} message="You can restore it anytime from Recycle Bin." danger confirmLabel="Move to Recycle Bin" onConfirm={async () => { await api.del(`${path}/${row.id}`); await list.reload(); onChanged?.(); }} trigger={(open) => <button className="btn btn-sm btn-outline-danger" aria-label="Delete" onClick={open}><i className="bi bi-trash" /></button>} />
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          </>
         )}
       </div>
       <Modal open={open} onClose={() => setOpen(false)} title={`${editingId ? 'Edit' : 'New'} ${title.replace(/s$/, '').toLowerCase()}`} size="lg">
