@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c2444" />
+    <title>Offline · AYUOB OS</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        background: linear-gradient(145deg, #041026 0%, #0a2042 60%, #0e3263 100%);
+        color: #f8fafc;
+      }
+      .card {
+        width: 100%;
+        max-width: 400px;
+        text-align: center;
+        padding: 36px 28px;
+        border-radius: 24px;
+        background: rgba(12, 36, 68, 0.72);
+        border: 1px solid rgba(151, 248, 39, 0.25);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4);
+      }
+      .mark {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 18px;
+        border-radius: 18px;
+        background: #08172b;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      h1 { font-size: 1.4rem; margin-bottom: 10px; }
+      p { font-size: 0.9rem; color: #cbd5e1; line-height: 1.5; margin-bottom: 24px; }
+      button {
+        border: 0;
+        border-radius: 999px;
+        padding: 12px 26px;
+        font-size: 0.92rem;
+        font-weight: 700;
+        background: #97f827;
+        color: #08172b;
+        cursor: pointer;
+      }
+      button:active { transform: scale(0.98); }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="mark">
+        <svg width="40" height="40" viewBox="0 0 48 48" fill="none">
+          <path d="M24 4L41 42H31.5L24 24.5L16.5 42H7L24 4Z" fill="#97f827" />
+          <path d="M20.5 31L26.5 23.5L31.5 34.5H20.5V31Z" fill="#08172b" />
+          <path d="M29.8 34.5L34.2 42H41L36.2 31.8L29.8 34.5Z" fill="#94a3b8" />
+        </svg>
+      </div>
+      <h1>You're offline</h1>
+      <p>AYUOB OS needs an internet connection to sync your private Supabase workspace. Reconnect and tap below to continue.</p>
+      <button type="button" onclick="window.location.reload()">Try Again</button>
+    </div>
+  </body>
+</html>
