@@ -6,7 +6,7 @@
   "description": "AYUOB OS — Build. Track. Grow. Single unified full-stack Astro + Express PWA.",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "astro build && node scripts/fix-vercel-runtime.mjs",
     "preview": "astro preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --ext .ts,.tsx",
@@ -52,6 +52,6 @@
     "typescript": "^5.4.5"
   },
   "engines": {
-    "node": ">=18"
+    "node": "22.x"
   }
 }
