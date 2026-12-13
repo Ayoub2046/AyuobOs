@@ -17,7 +17,13 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     let fullNameFromMeta: string | null = null;
     try {
       const { data, error } = await getAuthVerifier().auth.getUser(token);
-      if (error || !data.user) throw new Error('invalid token');
+      if (error || !data.user) {
+        const errStatus = (error as { status?: number } | null)?.status;
+        if (errStatus && errStatus >= 500) {
+          throw new AppError('Authentication service temporarily unavailable. Please retry.', 503, 'AUTH_SERVICE_UNAVAILABLE');
+        }
+        throw new AppError('Invalid or expired session', 401, 'INVALID_TOKEN');
+      }
       const bannedUntil = (data.user as { banned_until?: string | null }).banned_until;
       if (bannedUntil && Date.parse(bannedUntil) > Date.now()) {
         throw new AppError('This account has been suspended by the administrator.', 403, 'ACCOUNT_DISABLED');
@@ -28,6 +34,11 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       fullNameFromMeta = typeof metaName === 'string' && metaName.trim() ? metaName.trim() : null;
     } catch (err) {
       if (err instanceof AppError) throw err;
+      const status = (err as { status?: number } | null)?.status;
+      const code = (err as { code?: string } | null)?.code;
+      if (code === 'CONFIG_ERROR' || (status && status >= 500)) {
+        throw new AppError(err instanceof Error ? err.message : 'Server configuration error', status || 503, code || 'SERVER_ERROR');
+      }
       throw new AppError('Invalid or expired session', 401, 'INVALID_TOKEN');
     }
 

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { getSupabase, supabaseConfigured } from '../services/supabase';
+import { clearLocalSession, getSupabase, supabaseConfigured } from '../services/supabase';
 import { api, ApiError } from '../services/api';
 import { setLanguage } from '../services/i18n';
 import type { Profile, UiPreferences, UserSettings } from '../types';
@@ -83,6 +83,19 @@ function useAuthState(): AuthState {
         }
         setError(null);
       } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          // Session is genuinely expired or revoked even after refresh attempt — clear local cache and redirect cleanly
+          await clearLocalSession();
+          setSession(null);
+          setProfile(null);
+          setSettings(null);
+          setError(null);
+          if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+            const next = encodeURIComponent(window.location.pathname + window.location.search);
+            window.location.replace(`/login?expired=1&next=${next}`);
+          }
+          return;
+        }
         setProfile(null);
         setSettings(null);
         setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Failed to load profile');
@@ -170,8 +183,7 @@ function useAuthState(): AuthState {
   }, [loadProfile]);
 
   const signOut = useCallback(async () => {
-    const supabase = getSupabase();
-    if (supabase) await supabase.auth.signOut();
+    await clearLocalSession();
     setSession(null);
     setProfile(null);
     setSettings(null);

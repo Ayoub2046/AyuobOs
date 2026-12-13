@@ -86,9 +86,62 @@ export function resetSupabaseSession(remember: boolean): SupabaseClient | null {
   return client;
 }
 
+let refreshInFlight: Promise<string | null> | null = null;
+
+/**
+ * Deduplicated session refresh so concurrent requests never race against
+ * Supabase refresh-token rotation and accidentally invalidate each other.
+ */
+export async function refreshAccessToken(): Promise<string | null> {
+  if (refreshInFlight) return refreshInFlight;
+  const supabase = getSupabase();
+  if (!supabase) return null;
+
+  refreshInFlight = (async () => {
+    try {
+      const { data, error } = await supabase.auth.refreshSession();
+      if (error || !data.session?.access_token) return null;
+      return data.session.access_token;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
+/**
+ * Returns a fresh JWT access token. If the cached session token is expired
+ * or within 60 seconds of expiry, refreshes it proactively before API calls.
+ */
 export async function getAccessToken(): Promise<string | null> {
   const supabase = getSupabase();
   if (!supabase) return null;
   const { data } = await supabase.auth.getSession();
-  return data.session?.access_token ?? null;
+  const session = data.session;
+  if (!session?.access_token) return null;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiresAt = session.expires_at ?? 0;
+  if (expiresAt > 0 && expiresAt - nowSec <= 60) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) return refreshed;
+  }
+  return session.access_token;
+}
+
+/** Clears local auth state cleanly without needing a valid server session. */
+export async function clearLocalSession(): Promise<void> {
+  const supabase = getSupabase();
+  try {
+    if (supabase) await supabase.auth.signOut({ scope: 'local' });
+  } catch {
+    // ignore signOut errors on dead sessions
+  }
+  if (typeof window !== 'undefined') {
+    try { window.localStorage.removeItem('ayuob.auth'); } catch { /* ignore */ }
+    try { window.sessionStorage.removeItem('ayuob.auth'); } catch { /* ignore */ }
+  }
 }

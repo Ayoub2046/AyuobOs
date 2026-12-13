@@ -1,4 +1,4 @@
-import { getAccessToken } from './supabase';
+import { getAccessToken, refreshAccessToken } from './supabase';
 
 // Same-origin by default (single unified Astro + API app); set PUBLIC_API_URL only if hosting API separately.
 function getApiBase(): string {
@@ -47,7 +47,7 @@ function buildUrl(path: string, query?: QueryParams): string {
   return qs ? `${url}?${qs}` : url;
 }
 
-export async function apiFetchEnvelope<T>(path: string, init: { method?: string; body?: unknown; query?: QueryParams } = {}): Promise<ApiEnvelope<T>> {
+export async function apiFetchEnvelope<T>(path: string, init: { method?: string; body?: unknown; query?: QueryParams; _retried?: boolean } = {}): Promise<ApiEnvelope<T>> {
   const token = await getAccessToken();
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -66,6 +66,14 @@ export async function apiFetchEnvelope<T>(path: string, init: { method?: string;
       ? `Cannot reach the AYUOB OS server${API_URL ? ` (${API_URL})` : ''}. Check your connection or make sure "npm run dev" is running.`
       : raw;
     throw new ApiError(friendly, 'NETWORK_ERROR', 0);
+  }
+
+  // If the server rejected an expired JWT with 401, refresh the session once and retry seamlessly
+  if (response.status === 401 && token && !init._retried) {
+    const freshToken = await refreshAccessToken();
+    if (freshToken && freshToken !== token) {
+      return apiFetchEnvelope<T>(path, { ...init, _retried: true });
+    }
   }
 
   let envelope: ApiEnvelope<T>;

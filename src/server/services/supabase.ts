@@ -19,19 +19,19 @@ export function getAdmin(): SupabaseClient {
   return admin;
 }
 
-/** Anon client used only to verify JWTs with Supabase Auth. */
+/** Client used to verify user JWTs with Supabase Auth (falls back to admin client if anon key is unset). */
 let authVerifier: SupabaseClient | null = null;
 
 export function getAuthVerifier(): SupabaseClient {
-  if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) {
-    throw Object.assign(new Error('SUPABASE_ANON_KEY must be configured to verify tokens'), { code: 'CONFIG_ERROR', status: 503 });
+  if (env.SUPABASE_URL && env.SUPABASE_ANON_KEY) {
+    if (!authVerifier) {
+      authVerifier = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+    }
+    return authVerifier;
   }
-  if (!authVerifier) {
-    authVerifier = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-  }
-  return authVerifier;
+  return getAdmin();
 }
 
 let filesBucketReady = false;

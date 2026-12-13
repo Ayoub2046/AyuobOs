@@ -16,7 +16,7 @@ export default function ProtectedRoute({ children, ownerOnly = false }: { childr
 }
 
 function Guard({ children, ownerOnly }: { children: ReactNode; ownerOnly: boolean }) {
-  const { session, profile, loading, profileLoading, error, supabaseConfigured, refreshProfile } = useAuth();
+  const { session, profile, loading, profileLoading, error, supabaseConfigured, refreshProfile, signOut } = useAuth();
 
   useEffect(() => {
     if (loading || !supabaseConfigured) return;
@@ -62,7 +62,7 @@ function Guard({ children, ownerOnly }: { children: ReactNode; ownerOnly: boolea
           </div>
           <div className="d-flex gap-2">
             <button type="button" className="btn btn-primary-ayuob flex-grow-1" onClick={() => void refreshProfile()}>Retry</button>
-            <button type="button" className="btn btn-outline-secondary" onClick={() => window.location.replace('/login')}>Login</button>
+            <button type="button" className="btn btn-outline-secondary" onClick={() => void signOut()}>Sign in again</button>
           </div>
         </div>
       </div>

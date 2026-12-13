@@ -7,8 +7,10 @@ loadEnv({ path: resolve(process.cwd(), '.env') });
 
 const schema = z.object({
   SUPABASE_URL: z.string().url().optional(),
+  PUBLIC_SUPABASE_URL: z.string().url().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
   SUPABASE_ANON_KEY: z.string().min(1).optional(),
+  PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).optional(),
   PORT: z.coerce.number().int().positive().default(4321),
   FRONTEND_URL: z.string().default(''),
   VERCEL_URL: z.string().optional(),
@@ -17,7 +19,12 @@ const schema = z.object({
   LOG_LEVEL: z.string().default('combined'),
 });
 
-export const env = schema.parse(process.env);
+const parsed = schema.parse(process.env);
+export const env = {
+  ...parsed,
+  SUPABASE_URL: parsed.SUPABASE_URL || parsed.PUBLIC_SUPABASE_URL,
+  SUPABASE_ANON_KEY: parsed.SUPABASE_ANON_KEY || parsed.PUBLIC_SUPABASE_ANON_KEY,
+};
 
 export function requireSupabaseConfig(): { url: string; serviceKey: string } {
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {

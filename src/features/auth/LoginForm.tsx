@@ -145,6 +145,10 @@ export default function LoginForm() {
 
   useEffect(() => {
     let mounted = true;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('expired') === '1') {
+      setFormError('Your previous session expired. Please sign in again.');
+    }
     // Public read-only fetch for custom login background stored in Supabase
     void api.get<LoginConfig>('/api/public/login-config')
       .then((res) => { if (mounted && res) setBgConfig(res); })
@@ -152,7 +156,7 @@ export default function LoginForm() {
 
     // If a Super Admin is currently signed in on this browser, allow quick background customization
     const supabase = getSupabase();
-    if (supabase) {
+    if (supabase && params.get('expired') !== '1') {
       void supabase.auth.getSession().then(async ({ data }) => {
         if (!mounted || !data.session) return;
         try {
