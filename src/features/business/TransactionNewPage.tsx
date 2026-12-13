@@ -301,7 +301,7 @@ function TransactionNewContent() {
 
 export default function TransactionNewPage() {
   return (
-    <ProtectedRoute>
+    <ProtectedRoute ownerOnly>
       <TransactionNewContent />
     </ProtectedRoute>
   );

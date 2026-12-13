@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import UserAvatar from '../../components/ui/UserAvatar';
@@ -6,21 +6,11 @@ import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
 import type { Priority, ResearchProject, ResearchProjectStatus } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import { resolveLearningTrack } from '../learning/learningTracks';
+import { TRACK_WORKSPACE, type TrackResearchTemplate } from '../learning/trackWorkspaceConfig';
 
 type ResearchType = 'Research Study' | 'Research Paper' | 'Research Tool' | 'Innovation';
-
-interface ResearchTemplate {
-  id: string;
-  label: string;
-  icon: string;
-  color: string;
-  title: string;
-  area: string;
-  type: ResearchType;
-  methodology: string;
-  keywords: string[];
-  abstract: string;
-}
+type ResearchTemplate = TrackResearchTemplate;
 
 const TEMPLATES: ResearchTemplate[] = [
   {
@@ -135,13 +125,17 @@ function formatShortDate(iso: string): string {
 }
 
 function ResearchNewContent() {
-  const { profile } = useAuth();
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const ws = TRACK_WORKSPACE[track];
+  const activeAreas = ws.researchAreas;
+  const activeTemplates = ws.researchTemplates;
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
   const [title, setTitle] = useState('');
-  const [area, setArea] = useState('Artificial Intelligence');
+  const [area, setArea] = useState(activeAreas[0]);
   const [abstract, setAbstract] = useState('');
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
 
@@ -151,7 +145,12 @@ function ResearchNewContent() {
   const [duration, setDuration] = useState('3–6 months');
   const [budget, setBudget] = useState('');
 
-  const [keywords, setKeywords] = useState<string[]>(['AI', 'Climate', 'Somalia']);
+  const [keywords, setKeywords] = useState<string[]>(() => [...ws.researchDefaultKeywords]);
+
+  useEffect(() => {
+    setArea(ws.researchAreas[0]);
+    setKeywords([...ws.researchDefaultKeywords]);
+  }, [track]);
   const [keywordInput, setKeywordInput] = useState('');
   const [methodology, setMethodology] = useState('Machine Learning Modeling');
 
@@ -363,7 +362,7 @@ function ResearchNewContent() {
                     <div className="col-12 col-md-5">
                       <label className="form-label fw-semibold small mb-1">Research Area</label>
                       <select className="form-select" value={area} onChange={(e) => setArea(e.target.value)}>
-                        {RESEARCH_AREAS.map((a) => <option key={a} value={a}>{a}</option>)}
+                        {activeAreas.map((a) => <option key={a} value={a}>{a}</option>)}
                       </select>
                     </div>
                   </div>
@@ -635,7 +634,7 @@ function ResearchNewContent() {
                   </div>
 
                   <h5 className="fw-bold text-white mb-1 px-2">
-                    {title.trim() || 'AI Climate Risk Prediction for Somalia'}
+                    {title.trim() || ws.researchPreviewTitle}
                   </h5>
                   <p
                     className="small mb-3 px-2"
@@ -699,7 +698,7 @@ function ResearchNewContent() {
               </div>
 
               <div className="row g-2">
-                {TEMPLATES.map((tpl) => {
+                {activeTemplates.map((tpl) => {
                   const active = selectedTemplate === tpl.id;
                   return (
                     <div key={tpl.id} className="col-6 col-sm-4">

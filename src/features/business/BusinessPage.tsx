@@ -144,7 +144,7 @@ type Tab = 'overview' | 'projects' | 'clients' | 'assignments' | 'finance' | 'id
 
 export default function BusinessPage() {
   return (
-    <ProtectedRoute>
+    <ProtectedRoute ownerOnly>
       <BusinessPageContent />
     </ProtectedRoute>
   );

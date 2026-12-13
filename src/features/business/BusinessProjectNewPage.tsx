@@ -591,7 +591,7 @@ function BusinessProjectNewContent() {
 
 export default function BusinessProjectNewPage() {
   return (
-    <ProtectedRoute>
+    <ProtectedRoute ownerOnly>
       <BusinessProjectNewContent />
     </ProtectedRoute>
   );

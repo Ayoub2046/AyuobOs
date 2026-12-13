@@ -1,4 +1,9 @@
+import { useAuthOptional } from '../../hooks/useAuth';
+
 export default function QuickAdd({ compact = false }: { compact?: boolean }) {
+  const auth = useAuthOptional();
+  const isOwner = auth?.profile?.is_owner === true;
+
   const actions = [
     { href: '/tasks/new', icon: 'bi-check2-square', label: 'New task' },
     { href: '/projects/new', icon: 'bi-kanban', label: 'New project' },
@@ -10,7 +15,7 @@ export default function QuickAdd({ compact = false }: { compact?: boolean }) {
     { href: '/research/new', icon: 'bi-eyedropper', label: 'New research project' },
     { href: '/research/papers/new', icon: 'bi-file-earmark-richtext', label: 'New research paper' },
     { href: '/research/experiments/new', icon: 'bi-activity', label: 'New experiment' },
-    { href: '/business/projects/new', icon: 'bi-briefcase', label: 'New business project' },
+    ...(isOwner ? [{ href: '/business/projects/new', icon: 'bi-briefcase', label: 'New business project' }] : []),
     { href: '/achievements/new', icon: 'bi-trophy', label: 'New achievement' },
     { href: '/focus', icon: 'bi-stopwatch', label: 'Start focus session' },
   ];

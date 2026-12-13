@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
 import type { CalendarEventType } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import { resolveLearningTrack } from '../learning/learningTracks';
+import { TRACK_WORKSPACE } from '../learning/trackWorkspaceConfig';
 
 interface QuickCategory {
   label: string;
@@ -56,6 +59,10 @@ export default function EventNewPage() {
 }
 
 function EventNewPageContent() {
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const ws = TRACK_WORKSPACE[track];
+  const activeQuickCats = ws.eventCategories;
   const toast = useToast();
   const initialDate = (() => {
     if (typeof window === 'undefined') return localToday();
@@ -82,8 +89,8 @@ function EventNewPageContent() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const activeCat = QUICK_CATEGORIES.find((c) => c.value === type) ?? QUICK_CATEGORIES[0];
-  const visibleCats = showAllCats ? QUICK_CATEGORIES : QUICK_CATEGORIES.slice(0, 6);
+  const activeCat = activeQuickCats.find((c) => c.value === type) ?? activeQuickCats[0];
+  const visibleCats = showAllCats ? activeQuickCats : activeQuickCats.slice(0, 6);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -295,7 +302,7 @@ function EventNewPageContent() {
                         value={type}
                         onChange={(e) => setType(e.target.value as CalendarEventType)}
                       >
-                        {QUICK_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                        {activeQuickCats.map((c) => <option key={c.label} value={c.value}>{c.label}</option>)}
                       </select>
                     </div>
                     <div className="col-12 col-sm-6">

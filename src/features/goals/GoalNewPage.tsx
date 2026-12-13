@@ -1,9 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
 import type { Goal, GoalCategory, Priority } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import { resolveLearningTrack } from '../learning/learningTracks';
+import { TRACK_WORKSPACE } from '../learning/trackWorkspaceConfig';
 
 type TargetType = 'Time-Based' | 'Count-Based' | 'Milestone-Based';
 
@@ -47,11 +50,19 @@ function formatPreviewDate(iso: string): string {
 }
 
 function GoalNewContent() {
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const ws = TRACK_WORKSPACE[track];
+  const activeFocusCats = ws.goalFocusCategories;
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [title, setTitle] = useState('');
-  const [focusCategory, setFocusCategory] = useState('Learning');
+  const [focusCategory, setFocusCategory] = useState(activeFocusCats[0].label);
+
+  useEffect(() => {
+    setFocusCategory(ws.goalFocusCategories[0].label);
+  }, [track]);
   const [description, setDescription] = useState('');
   const [iconPreview, setIconPreview] = useState<string | null>(null);
 
@@ -74,7 +85,7 @@ function GoalNewContent() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const selectedFocus = FOCUS_CATEGORIES.find((c) => c.label === focusCategory) || FOCUS_CATEGORIES[0];
+  const selectedFocus = activeFocusCats.find((c) => c.label === focusCategory) || activeFocusCats[0];
   const selectedTimeframe = TIMEFRAMES.find((t) => t.label === timeframe) || TIMEFRAMES[4];
 
   const handleIconPick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -263,7 +274,7 @@ function GoalNewContent() {
                         className="form-control"
                         required
                         maxLength={200}
-                        placeholder="Become an AI Researcher"
+                        placeholder={ws.goalTitlePlaceholder}
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
                       />
@@ -275,7 +286,7 @@ function GoalNewContent() {
                         value={focusCategory}
                         onChange={(e) => setFocusCategory(e.target.value)}
                       >
-                        {FOCUS_CATEGORIES.map((c) => (
+                        {activeFocusCats.map((c) => (
                           <option key={c.label} value={c.label}>{c.label}</option>
                         ))}
                       </select>
@@ -289,7 +300,7 @@ function GoalNewContent() {
                         className="form-control"
                         rows={3}
                         maxLength={500}
-                        placeholder="Learn advanced AI, machine learning, and deep learning to contribute to Somalia's tech future."
+                        placeholder={ws.goalDescPlaceholder}
                         value={description}
                         onChange={(e) => setDescription(e.target.value)}
                         style={{ paddingBottom: 24 }}
@@ -509,7 +520,7 @@ function GoalNewContent() {
                   </div>
 
                   <h5 className="fw-bold text-white mb-1 text-truncate px-2">
-                    {title.trim() || 'Become an AI Researcher'}
+                    {title.trim() || ws.goalTitlePlaceholder}
                   </h5>
                   <p
                     className="small mb-3 px-2"

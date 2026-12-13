@@ -255,7 +255,7 @@ function ClientNewContent() {
 
 export default function ClientNewPage() {
   return (
-    <ProtectedRoute>
+    <ProtectedRoute ownerOnly>
       <ClientNewContent />
     </ProtectedRoute>
   );

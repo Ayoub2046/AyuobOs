@@ -9,6 +9,7 @@ import Modal from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
 import type { LearningTrack } from '../../types';
 import { LEARNING_TRACK_OPTIONS, resolveLearningTrack } from '../learning/learningTracks';
+import { TRACK_WORKSPACE } from '../learning/trackWorkspaceConfig';
 
 interface FormState {
   full_name: string;
@@ -36,6 +37,7 @@ export default function ProfilePage() {
 function ProfilePageContent() {
   const { profile, settings, refreshProfile, updateSettings } = useAuth();
   const activeTrack = resolveLearningTrack(profile, settings);
+  const trackWs = TRACK_WORKSPACE[activeTrack];
   const [form, setForm] = useState<FormState | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -272,7 +274,7 @@ function ProfilePageContent() {
                       <input id="pf-identity" className="form-control" value={form.professional_identity} onChange={(e) => setForm({ ...form, professional_identity: e.target.value })} />
                     </div>
                     <div className="col-md-6">
-                      <label className="form-label small fw-semibold" htmlFor="pf-company">Company</label>
+                      <label className="form-label small fw-semibold" htmlFor="pf-company">{trackWs.profileOrgLabel}</label>
                       <input id="pf-company" className="form-control" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} />
                     </div>
                     <div className="col-md-6">
@@ -284,7 +286,7 @@ function ProfilePageContent() {
                       <textarea id="pf-interests" className="form-control" rows={4} value={form.interests} onChange={(e) => setForm({ ...form, interests: e.target.value })} />
                     </div>
                     <div className="col-md-6">
-                      <label className="form-label small fw-semibold" htmlFor="pf-langs">Programming languages <span className="fw-normal text-muted-ayuob">(one per line)</span></label>
+                      <label className="form-label small fw-semibold" htmlFor="pf-langs">{trackWs.profileSkillsLabel} <span className="fw-normal text-muted-ayuob">(one per line)</span></label>
                       <textarea id="pf-langs" className="form-control" rows={4} value={form.programming_languages} onChange={(e) => setForm({ ...form, programming_languages: e.target.value })} />
                     </div>
                     <div className="col-md-6">

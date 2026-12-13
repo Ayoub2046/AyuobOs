@@ -1,22 +1,15 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../hooks/useAuth';
 import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import type { Priority, Project, Task, TaskStatus } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import { resolveLearningTrack } from '../learning/learningTracks';
+import { TRACK_WORKSPACE, type TrackTaskTemplate } from '../learning/trackWorkspaceConfig';
 
-interface TaskTemplate {
-  id: string;
-  label: string;
-  icon: string;
-  color: string;
-  category: string;
-  priority: Priority;
-  status: TaskStatus;
-  tags: string[];
-  description: string;
-}
+type TaskTemplate = TrackTaskTemplate;
 
 const TASK_TEMPLATES: TaskTemplate[] = [
   {
@@ -159,6 +152,12 @@ export default function TaskNewPage() {
 }
 
 function TaskNewPageContent() {
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const ws = TRACK_WORKSPACE[track];
+  const activeCategories = profile?.is_owner ? ws.taskCategories : ws.taskCategories.filter((c) => c !== 'Business');
+  const activeTemplates = ws.taskTemplates;
+
   const toast = useToast();
   const projects = useApiList<Project>('/api/projects', { page_size: 200 });
   const descRef = useRef<HTMLTextAreaElement | null>(null);
@@ -172,10 +171,16 @@ function TaskNewPageContent() {
   const [dueTime, setDueTime] = useState('10:00');
   const [reminder, setReminder] = useState('1 hour before');
   const [category, setCategory] = useState(() => {
-    if (typeof window === 'undefined') return 'Learning';
+    if (typeof window === 'undefined') return activeCategories[0];
     const c = new URLSearchParams(window.location.search).get('category');
-    return c && CATEGORIES.includes(c) ? c : 'Learning';
+    return c && activeCategories.includes(c) ? c : activeCategories[0];
   });
+
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get('category');
+    if (c && activeCategories.includes(c)) setCategory(c);
+    else if (!activeCategories.includes(category)) setCategory(activeCategories[0]);
+  }, [track]);
   const [projectId, setProjectId] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
@@ -294,7 +299,7 @@ function TaskNewPageContent() {
   }
 
   const pStyle = priorityStyle(priority);
-  const visibleTemplates = showAllTemplates ? TASK_TEMPLATES : TASK_TEMPLATES.slice(0, 6);
+  const visibleTemplates = showAllTemplates ? activeTemplates : activeTemplates.slice(0, 6);
 
   return (
     <AppShell title="Create New Task" subtitle="Add a new task and keep your work on track." breadcrumbs={['Tasks', 'New']} hideHeader>
@@ -338,7 +343,7 @@ function TaskNewPageContent() {
                   id="nt-title"
                   type="text"
                   className="form-control rounded-3"
-                  placeholder="Enter task title..."
+                  placeholder={ws.taskTitlePlaceholder}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   required
@@ -487,7 +492,7 @@ function TaskNewPageContent() {
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
                     >
-                      {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                      {activeCategories.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                 </div>

@@ -555,46 +555,52 @@ function SettingsPageContent() {
                   </div>
 
                   <div className="row g-2 mt-1">
-                    <div className="col-6 col-sm-3">
-                      <button
-                        type="button"
-                        className="integration-tile w-100"
-                        onClick={() => void update({ github_enabled: !githubEnabled }, `GitHub ${!githubEnabled ? 'enabled' : 'disabled'}`)}
-                      >
-                        <i className="bi bi-github fs-4" />
-                        <span className="fw-bold small">GitHub</span>
-                        <span className="small" style={{ color: githubEnabled ? '#16a34a' : 'var(--ayuob-muted)', fontSize: '0.68rem' }}>
-                          {githubEnabled ? '● Connected' : 'Connect'}
-                        </span>
-                      </button>
-                    </div>
+                    {profile?.is_owner && (
+                      <div className="col-6 col-sm-3">
+                        <button
+                          type="button"
+                          className="integration-tile w-100"
+                          onClick={() => void update({ github_enabled: !githubEnabled }, `GitHub ${!githubEnabled ? 'enabled' : 'disabled'}`)}
+                        >
+                          <i className="bi bi-github fs-4" />
+                          <span className="fw-bold small">GitHub</span>
+                          <span className="small" style={{ color: githubEnabled ? '#16a34a' : 'var(--ayuob-muted)', fontSize: '0.68rem' }}>
+                            {githubEnabled ? '● Connected' : 'Connect'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
                     <div className="col-6 col-sm-3">
                       <div className="integration-tile">
-                        <i className="bi bi-database-fill-check fs-4 text-success" />
-                        <span className="fw-bold small">Supabase</span>
-                        <span className="small text-success" style={{ fontSize: '0.68rem' }}>● Connected</span>
+                        <i className="bi bi-cloud-check-fill fs-4 text-success" />
+                        <span className="fw-bold small">Cloud Sync</span>
+                        <span className="small text-success" style={{ fontSize: '0.68rem' }}>● Active</span>
                       </div>
                     </div>
-                    <div className="col-6 col-sm-3">
-                      <button
-                        type="button"
-                        className="integration-tile w-100"
-                        onClick={() => void update({ financial_modules_enabled: !financeEnabled }, `Private finance ${!financeEnabled ? 'enabled' : 'hidden'}`)}
-                      >
-                        <i className="bi bi-cash-coin fs-4 text-warning" />
-                        <span className="fw-bold small">Finance</span>
-                        <span className="small" style={{ color: financeEnabled ? '#16a34a' : 'var(--ayuob-muted)', fontSize: '0.68rem' }}>
-                          {financeEnabled ? '● Enabled' : 'Private'}
-                        </span>
-                      </button>
-                    </div>
-                    <div className="col-6 col-sm-3">
-                      <div className="integration-tile">
-                        <i className="bi bi-triangle-fill fs-4" />
-                        <span className="fw-bold small">Vercel</span>
-                        <span className="small text-success" style={{ fontSize: '0.68rem' }}>● Connected</span>
+                    {profile?.is_owner && (
+                      <div className="col-6 col-sm-3">
+                        <button
+                          type="button"
+                          className="integration-tile w-100"
+                          onClick={() => void update({ financial_modules_enabled: !financeEnabled }, `Private finance ${!financeEnabled ? 'enabled' : 'hidden'}`)}
+                        >
+                          <i className="bi bi-cash-coin fs-4 text-warning" />
+                          <span className="fw-bold small">Finance</span>
+                          <span className="small" style={{ color: financeEnabled ? '#16a34a' : 'var(--ayuob-muted)', fontSize: '0.68rem' }}>
+                            {financeEnabled ? '● Enabled' : 'Private'}
+                          </span>
+                        </button>
                       </div>
-                    </div>
+                    )}
+                    {profile?.is_owner && (
+                      <div className="col-6 col-sm-3">
+                        <div className="integration-tile">
+                          <i className="bi bi-triangle-fill fs-4" />
+                          <span className="fw-bold small">Vercel</span>
+                          <span className="small text-success" style={{ fontSize: '0.68rem' }}>● Connected</span>
+                        </div>
+                      </div>
+                    )}
                     <div className="col-6 col-sm-3">
                       <a href="/reports" className="integration-tile text-decoration-none text-reset">
                         <i className="bi bi-file-earmark-pdf-fill fs-4 text-danger" />

@@ -4,6 +4,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import { api } from '../../services/api';
 import UserAvatar from '../ui/UserAvatar';
+import { resolveLearningTrack } from '../../features/learning/learningTracks';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -30,8 +31,9 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
   const [path, setPath] = useState('');
   const [unread, setUnread] = useState(0);
   const [pendingTasks, setPendingTasks] = useState(0);
-  const { profile } = useAuth();
+  const { profile, settings } = useAuth();
   const { mode, toggle } = useTheme();
+  const track = resolveLearningTrack(profile, settings);
 
   const refreshCounts = useCallback(() => {
     void api.get<{ count: number }>('/api/notifications/unread-count')
@@ -57,14 +59,21 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
   }
 
   const isOwner = profile?.is_owner === true;
-  const role = profile?.professional_identity?.split(',')[0] || (isOwner ? 'Super Admin' : 'Personal Workspace');
+  const role = profile?.professional_identity?.split(',')[0]
+    || (isOwner ? 'Super Admin' : track === 'health_science' ? 'Health Science Student' : track === 'agricultural_science' ? 'Agricultural Science Student' : 'Personal Workspace');
+  const brandTagline = track === 'health_science'
+    ? 'Learn. Research. Heal.'
+    : track === 'agricultural_science'
+      ? 'Plant. Research. Sustain.'
+      : 'Build. Track. Grow.';
+  const baseNavItems = isOwner ? navItems : navItems.filter((item) => item.href !== '/business');
   const visibleItems = isOwner
     ? [
-      ...navItems.slice(0, -1),
+      ...baseNavItems.slice(0, -1),
       { href: '/users', label: 'Users & Friends', icon: 'bi-people-fill' },
-      navItems[navItems.length - 1],
+      baseNavItems[baseNavItems.length - 1],
     ]
-    : navItems;
+    : baseNavItems;
 
   return (
     <>
@@ -83,7 +92,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
           <BrandLogo />
           <span className="nav-label sidebar-brand-text">
             AYUOB OS
-            <span className="sidebar-brand-sub">Build. Track. Grow.</span>
+            <span className="sidebar-brand-sub">{brandTagline}</span>
           </span>
           <button type="button" className="sidebar-collapse-btn d-none d-lg-inline-flex ms-auto" onClick={toggleCollapse} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
             <i className={`bi ${collapsed ? 'bi-chevron-double-right' : 'bi-chevron-double-left'}`} />
@@ -132,6 +141,26 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
               <span>
                 <span className="jsom-title">JSOM TECH</span>
                 <span className="jsom-sub">Innovating Tomorrow</span>
+              </span>
+            </a>
+          ) : track === 'health_science' ? (
+            <a href="/learning" className="jsom-card" aria-label="Health Science learning hub">
+              <span className="jsom-icon" style={{ background: 'linear-gradient(135deg, #0d9488, #14b8a6)' }}>
+                <i className="bi bi-heart-pulse-fill" />
+              </span>
+              <span>
+                <span className="jsom-title">Study Smart, Serve Better</span>
+                <span className="jsom-sub">Health Science Student</span>
+              </span>
+            </a>
+          ) : track === 'agricultural_science' ? (
+            <a href="/learning" className="jsom-card" aria-label="Agricultural Science learning hub">
+              <span className="jsom-icon" style={{ background: 'linear-gradient(135deg, #15803d, #65a30d)' }}>
+                <i className="bi bi-tree-fill" />
+              </span>
+              <span>
+                <span className="jsom-title">Grow Smart, Feed Tomorrow</span>
+                <span className="jsom-sub">Agricultural Science</span>
               </span>
             </a>
           ) : (

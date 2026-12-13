@@ -3,10 +3,13 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../hooks/useAuth';
 import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import type { Note, NoteCategory, Project, Task } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import { resolveLearningTrack } from '../learning/learningTracks';
+import { TRACK_WORKSPACE, type TrackNoteTemplate } from '../learning/trackWorkspaceConfig';
 
 const CATEGORIES: Array<{ id: NoteCategory; icon: string; color: string }> = [
   { id: 'Research', icon: 'bi-eyedropper', color: '#2563eb' },
@@ -86,6 +89,11 @@ const TEMPLATES: NoteTemplate[] = [
 ];
 
 function NoteNewContent() {
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const ws = TRACK_WORKSPACE[track];
+  const activeTemplates = ws.noteTemplates;
+  const visibleCats = profile?.is_owner ? CATEGORIES : CATEGORIES.filter((c) => c.id !== 'Business');
   const toast = useToast();
   const projects = useApiList<Project>('/api/projects', { page_size: 150 });
   const tasks = useApiList<Task>('/api/tasks', { page_size: 150 });
@@ -93,9 +101,13 @@ function NoteNewContent() {
 
   const [selectedTpl, setSelectedTpl] = useState<string | null>(null);
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<NoteCategory>('Research');
+  const [category, setCategory] = useState<NoteCategory>(track === 'tech' ? 'Research' : 'Academic');
   const [content, setContent] = useState('');
-  const [tags, setTags] = useState<string[]>(['Knowledge']);
+  const [tags, setTags] = useState<string[]>(() => [...ws.noteDefaultTags]);
+
+  useEffect(() => {
+    setTags([...ws.noteDefaultTags]);
+  }, [track]);
   const [tagInput, setTagInput] = useState('');
   const [projectId, setProjectId] = useState('');
   const [taskId, setTaskId] = useState('');
@@ -122,7 +134,7 @@ function NoteNewContent() {
   const selectedProject = projects.items.find((p) => p.id === projectId);
   const selectedTask = tasks.items.find((t) => t.id === taskId);
 
-  const applyTemplate = (tpl: NoteTemplate) => {
+  const applyTemplate = (tpl: TrackNoteTemplate) => {
     setSelectedTpl(tpl.id);
     setCategory(tpl.category);
     setTags([...tpl.tags]);
@@ -230,7 +242,7 @@ function NoteNewContent() {
                   className="form-control"
                   required
                   maxLength={300}
-                  placeholder="e.g. Transformer Attention Mechanisms — Key Takeaways"
+                  placeholder={ws.noteTitlePlaceholder}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                 />
@@ -239,7 +251,7 @@ function NoteNewContent() {
               <div className="mb-3">
                 <label className="form-label fw-semibold small mb-2">Category</label>
                 <div className="d-flex flex-wrap gap-2">
-                  {CATEGORIES.map((c) => (
+                  {visibleCats.map((c) => (
                     <button
                       key={c.id}
                       type="button"
@@ -391,7 +403,7 @@ function NoteNewContent() {
                 <span className="small fw-semibold text-success">Click to insert</span>
               </div>
               <div className="row g-2">
-                {TEMPLATES.map((tpl) => {
+                {activeTemplates.map((tpl) => {
                   const active = selectedTpl === tpl.id;
                   return (
                     <div key={tpl.id} className="col-6 col-sm-4">

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import UserAvatar from '../../components/ui/UserAvatar';
@@ -7,18 +7,10 @@ import { api } from '../../services/api';
 import { getSupabase } from '../../services/supabase';
 import type { Priority, Project, ProjectStatus } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import { resolveLearningTrack } from '../learning/learningTracks';
+import { TRACK_WORKSPACE, type TrackProjectTemplate } from '../learning/trackWorkspaceConfig';
 
-interface TemplateDef {
-  id: string;
-  label: string;
-  icon: string;
-  color: string;
-  category: string;
-  priority: Priority;
-  status: ProjectStatus;
-  technologies: string;
-  description: string;
-}
+type TemplateDef = TrackProjectTemplate;
 
 const TEMPLATES: TemplateDef[] = [
   {
@@ -136,15 +128,24 @@ export default function ProjectNewPage() {
 
 function ProjectNewPageContent() {
   const { profile, settings, updateSettings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const ws = TRACK_WORKSPACE[track];
+  const activeTemplates = ws.projectTemplates;
+  const activeCategories = profile?.is_owner ? ws.projectCategories : ws.projectCategories.filter((c) => c !== 'Business');
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const [selectedTemplate, setSelectedTemplate] = useState<string>('web-app');
+  const [selectedTemplate, setSelectedTemplate] = useState<string>(activeTemplates[0].id);
   const [showAllTemplates, setShowAllTemplates] = useState(false);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('Development');
+  const [category, setCategory] = useState(activeCategories[0]);
+
+  useEffect(() => {
+    setSelectedTemplate(ws.projectTemplates[0].id);
+    setCategory(ws.projectCategories[0]);
+  }, [track]);
   const [priority, setPriority] = useState<Priority>('Medium');
   const [status, setStatus] = useState<ProjectStatus>('Planning');
   const [startDate, setStartDate] = useState('');
@@ -299,7 +300,7 @@ function ProjectNewPageContent() {
     }
   }
 
-  const visibleTemplates = showAllTemplates ? TEMPLATES : TEMPLATES.slice(0, 4);
+  const visibleTemplates = showAllTemplates ? activeTemplates : activeTemplates.slice(0, 4);
 
   return (
     <AppShell title="New Project" subtitle="Start a new project and organize your work efficiently." breadcrumbs={['Projects', 'New']} hideHeader>
@@ -457,7 +458,7 @@ function ProjectNewPageContent() {
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
                     >
-                      {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                      {activeCategories.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                 </div>
