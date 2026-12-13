@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { genericCrud } from './generic.js';
 import { updateRecord } from '../services/crud.js';
-import { ok } from '../utils/response.js';
+import { getAdmin, ensureFilesBucket } from '../services/supabase.js';
+import { ok, AppError } from '../utils/response.js';
 import { parse, parseId } from '../utils/validate.js';
 import { logActivity } from '../utils/activity.js';
 import {
@@ -31,6 +33,26 @@ export const projectsController = {
     const record = await updateRecord('projects', id, req.userId, { progress, progress_mode: 'manual' });
     logActivity(req, 'update', 'project', id, { progress, progress_mode: 'manual' });
     ok(res, record);
+  },
+
+  /** Signed upload URL for a project logo in the private user storage prefix. */
+  async logoUploadUrl(req: Request, res: Response) {
+    await ensureFilesBucket();
+    const path = `${req.userId}/projects/${randomUUID()}`;
+    const { data, error } = await getAdmin().storage.from('ayuob-files').createSignedUploadUrl(path);
+    if (error || !data) throw new AppError(error?.message || 'Could not create upload URL', 500, 'STORAGE_ERROR');
+    ok(res, { ...data, signedUrl: data.signedUrl, signedUploadUrl: data.signedUrl, token: data.token, path });
+  },
+
+  /** Signed temporary download URL for a private project logo. */
+  async logoDownloadUrl(req: Request, res: Response) {
+    const path = String(req.query.path ?? '');
+    if (!path.startsWith(`${req.userId}/`) || path.includes('..')) {
+      throw new AppError('Invalid file path', 400, 'INVALID_PATH');
+    }
+    const { data, error } = await getAdmin().storage.from('ayuob-files').createSignedUrl(path, 3600);
+    if (error || !data) throw new AppError(error?.message || 'Could not sign file URL', 500, 'STORAGE_ERROR');
+    ok(res, { signedUrl: data.signedUrl });
   },
 };
 

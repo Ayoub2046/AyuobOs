@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { Priority, Project, ProjectStatus } from '../../types';
 import ProgressBar from '../ui/ProgressBar';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -71,6 +72,8 @@ function progressBarColor(status: ProjectStatus, progress: number): string {
   return '#22c55e';
 }
 
+const projectImgCache = new Map<string, string>();
+
 interface ProjectCardProps {
   project: Project;
   view?: 'grid' | 'list';
@@ -85,7 +88,30 @@ export default function ProjectCard({ project, view = 'grid', onChanged }: Proje
   const progress = Math.round(Number(project.progress) || 0);
   const statusStyle = statusBadgeStyle[project.status] ?? { bg: '#94a3b8', color: '#fff' };
   const theme = coverTheme(project);
-  const hasImage = Boolean(project.project_image && (project.project_image.startsWith('http') || project.project_image.startsWith('/')));
+  const [resolvedImg, setResolvedImg] = useState<string | null>(() => {
+    const raw = project.project_image;
+    if (!raw) return null;
+    if (raw.startsWith('http') || raw.startsWith('/')) return raw;
+    return projectImgCache.get(raw) ?? null;
+  });
+
+  useEffect(() => {
+    const raw = project.project_image;
+    if (!raw) { setResolvedImg(null); return; }
+    if (raw.startsWith('http') || raw.startsWith('/')) { setResolvedImg(raw); return; }
+    const cached = projectImgCache.get(raw);
+    if (cached) { setResolvedImg(cached); return; }
+    let cancelled = false;
+    void api.get<{ signedUrl: string }>('/api/projects/logo-url', { path: raw })
+      .then((res) => {
+        projectImgCache.set(raw, res.signedUrl);
+        if (!cancelled) setResolvedImg(res.signedUrl);
+      })
+      .catch(() => { if (!cancelled) setResolvedImg(null); });
+    return () => { cancelled = true; };
+  }, [project.project_image]);
+
+  const hasImage = Boolean(resolvedImg);
 
   function toggleStar(e: React.MouseEvent) {
     e.preventDefault();
@@ -177,7 +203,7 @@ export default function ProjectCard({ project, view = 'grid', onChanged }: Proje
         </span>
 
         {hasImage ? (
-          <img src={project.project_image!} alt={project.name} />
+          <img src={resolvedImg!} alt={project.name} />
         ) : (
           <div className="d-flex align-items-center justify-content-center w-100 h-100 position-relative">
             <svg viewBox="0 0 280 110" className="position-absolute inset-0 w-100 h-100" preserveAspectRatio="none" aria-hidden="true">
