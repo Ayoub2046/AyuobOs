@@ -9,6 +9,28 @@ interface Props {
 }
 
 const { title, description = 'AYUOB OS — Build. Track. Grow.' } = Astro.props;
+
+// Expose ONLY public client-safe Supabase credentials at runtime (never SERVICE_ROLE_KEY)
+// so both local dev and Vercel deployments work even if env vars are added after build.
+const runtimePublicConfig = {
+  supabaseUrl: (
+    import.meta.env.PUBLIC_SUPABASE_URL ||
+    process.env.PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ''
+  ).trim(),
+  supabaseAnonKey: (
+    import.meta.env.PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    ''
+  ).trim(),
+  apiUrl: (
+    import.meta.env.PUBLIC_API_URL ||
+    process.env.PUBLIC_API_URL ||
+    ''
+  ).trim(),
+};
 ---
 
 <!doctype html>
@@ -27,7 +49,8 @@ const { title, description = 'AYUOB OS — Build. Track. Grow.' } = Astro.props;
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
-    <script is:inline>
+    <script is:inline define:vars={{ runtimePublicConfig }}>
+      window.__AYUOB_PUBLIC_CONFIG__ = runtimePublicConfig;
       // Capture early PWA install prompt before React hydrates
       window.__ayuobDeferredPrompt = null;
       window.addEventListener('beforeinstallprompt', (e) => {

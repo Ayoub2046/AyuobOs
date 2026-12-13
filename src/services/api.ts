@@ -1,7 +1,17 @@
 import { getAccessToken } from './supabase';
 
 // Same-origin by default (single unified Astro + API app); set PUBLIC_API_URL only if hosting API separately.
-const API_URL = (import.meta.env.PUBLIC_API_URL ?? '').replace(/\/$/, '');
+function getApiBase(): string {
+  const buildVal = (import.meta.env.PUBLIC_API_URL ?? '').trim();
+  if (buildVal) return buildVal.replace(/\/$/, '');
+  if (typeof window !== 'undefined') {
+    const rt = window.__AYUOB_PUBLIC_CONFIG__?.apiUrl?.trim();
+    if (rt) return rt.replace(/\/$/, '');
+  }
+  return '';
+}
+
+const API_URL = getApiBase();
 
 export class ApiError extends Error {
   code: string;
