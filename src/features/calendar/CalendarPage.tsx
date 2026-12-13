@@ -347,14 +347,13 @@ function CalendarPageContent() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1"
-              onClick={() => openNew()}
+            <a
+              href="/calendar/new"
+              className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none"
             >
               <i className="bi bi-calendar-plus" />
               <span>Add Event</span>
-            </button>
+            </a>
           </div>
         </div>
 
@@ -546,7 +545,7 @@ function CalendarPageContent() {
                     icon="bi-calendar-event"
                     title="Nothing scheduled on this day"
                     message="Create an event, meeting, or deadline."
-                    action={<button type="button" className="btn btn-accent btn-sm" onClick={() => openNew()}>Add Event</button>}
+                    action={<a href="/calendar/new" className="btn btn-accent btn-sm text-decoration-none">Add Event</a>}
                   />
                 ) : (
                   <div className="d-flex flex-column gap-2">
@@ -579,7 +578,7 @@ function CalendarPageContent() {
                   icon="bi-calendar"
                   title="No events this month"
                   message="Add an event to populate your agenda."
-                  action={<button type="button" className="btn btn-accent btn-sm" onClick={() => openNew()}>Add Event</button>}
+                  action={<a href="/calendar/new" className="btn btn-accent btn-sm text-decoration-none">Add Event</a>}
                 />
               ) : (
                 <div className="d-flex flex-column gap-2">
@@ -641,9 +640,9 @@ function CalendarPageContent() {
                     {selectedDayEvents.length === 0 ? (
                       <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
                         <span className="small text-muted-ayuob">No events scheduled for this day.</span>
-                        <button type="button" className="btn btn-accent btn-sm rounded-3" onClick={() => openNew(selectedDateObj)}>
+                        <a href={`/calendar/new?date=${selectedDay}`} className="btn btn-accent btn-sm rounded-3 text-decoration-none">
                           <i className="bi bi-plus-lg me-1" />Add Event
-                        </button>
+                        </a>
                       </div>
                     ) : (
                       <div className="d-flex flex-column gap-2">
@@ -775,13 +774,13 @@ function CalendarPageContent() {
               </div>
               <div className="row g-2">
                 <div className="col-6">
-                  <button type="button" className="cal-quick-tile" onClick={() => openNew()}>
+                  <a href="/calendar/new" className="cal-quick-tile text-decoration-none">
                     <i className="bi bi-calendar-plus text-primary fs-5" />
                     <span>Add Event</span>
-                  </button>
+                  </a>
                 </div>
                 <div className="col-6">
-                  <a href="/tasks?new=1" className="cal-quick-tile">
+                  <a href="/tasks/new" className="cal-quick-tile">
                     <i className="bi bi-check-square-fill text-success fs-5" />
                     <span>Add Task</span>
                   </a>

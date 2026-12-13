@@ -50,14 +50,13 @@ export default function TasksListPage() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1"
-              onClick={() => setCreateOpen(true)}
+            <a
+              href="/tasks/new"
+              className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none"
             >
               <i className="bi bi-plus-lg" />
               <span>New Task</span>
-            </button>
+            </a>
           </div>
         </div>
 

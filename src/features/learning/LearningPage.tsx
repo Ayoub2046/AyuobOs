@@ -311,7 +311,7 @@ function LearningPageContent() {
               </div>
             </div>
 
-            <div className="d-flex flex-wrap gap-2">
+            <div className="d-flex flex-wrap align-items-center gap-2">
               <div className="view-switcher" style={{ background: 'rgba(255,255,255,0.1)', borderColor: 'rgba(255,255,255,0.16)' }} role="group" aria-label="Learning sections">
                 {([
                   ['overview', 'Overview'],
@@ -331,6 +331,13 @@ function LearningPageContent() {
                   </button>
                 ))}
               </div>
+              <a
+                href="/learning/new"
+                className="btn btn-accent btn-sm rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none fw-bold"
+              >
+                <i className="bi bi-plus-lg" />
+                <span>New Learning Path</span>
+              </a>
             </div>
           </div>
         </div>
@@ -398,7 +405,7 @@ function LearningPageContent() {
                       icon="bi-signpost-split"
                       title="No learning paths yet"
                       message="Create structured learning tracks for AI, Python, or Full-Stack development."
-                      action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setTab('paths')}>Add Learning Path</button>}
+                      action={<a href="/learning/new" className="btn btn-accent btn-sm text-decoration-none">Add Learning Path</a>}
                     />
                   ) : (
                     <div className="row g-3">
@@ -685,7 +692,7 @@ function LearningPageContent() {
                       </a>
                     </div>
                     <div className="col-6">
-                      <a href="/goals?new=1" className="cal-quick-tile">
+                      <a href="/goals/new" className="cal-quick-tile">
                         <i className="bi bi-bullseye text-warning fs-5" />
                         <span>Learning Goal</span>
                       </a>

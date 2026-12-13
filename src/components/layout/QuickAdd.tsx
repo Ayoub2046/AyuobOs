@@ -1,9 +1,12 @@
 export default function QuickAdd({ compact = false }: { compact?: boolean }) {
   const actions = [
-    { href: '/tasks?new=1', icon: 'bi-check2-square', label: 'New task' },
+    { href: '/tasks/new', icon: 'bi-check2-square', label: 'New task' },
     { href: '/projects/new', icon: 'bi-kanban', label: 'New project' },
+    { href: '/calendar/new', icon: 'bi-calendar-plus', label: 'Add event' },
+    { href: '/goals/new', icon: 'bi-bullseye', label: 'New goal' },
+    { href: '/learning/new', icon: 'bi-mortarboard', label: 'New learning path' },
+    { href: '/research/new', icon: 'bi-eyedropper', label: 'New research project' },
     { href: '/notes?new=1', icon: 'bi-sticky', label: 'Add note' },
-    { href: '/goals?new=1', icon: 'bi-bullseye', label: 'New goal' },
     { href: '/focus', icon: 'bi-stopwatch', label: 'Start focus session' },
   ];
 

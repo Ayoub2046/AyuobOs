@@ -339,23 +339,32 @@ function ResearchPageContent() {
                 <span className="fw-semibold">{profile?.academic_institution || (profile?.is_owner ? 'Zamzam University of Science and Technology' : 'Research Hub')}</span>
               </div>
 
-              <div className="view-switcher" style={{ background: 'rgba(255,255,255,0.1)', borderColor: 'rgba(255,255,255,0.16)' }} role="group" aria-label="Research sections">
-                {([
-                  ['overview', 'Overview'],
-                  ['projects', 'Projects'],
-                  ['papers', 'Papers'],
-                  ['experiments', 'Experiments'],
-                ] as [Tab, string][]).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={`view-switcher-btn ${tab === key ? 'active' : ''}`}
-                    style={tab === key ? { background: '#97f827', color: '#08172b' } : { color: '#e2e8f0' }}
-                    onClick={() => setTab(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <div className="d-flex flex-wrap align-items-center justify-content-md-end gap-2">
+                <div className="view-switcher" style={{ background: 'rgba(255,255,255,0.1)', borderColor: 'rgba(255,255,255,0.16)' }} role="group" aria-label="Research sections">
+                  {([
+                    ['overview', 'Overview'],
+                    ['projects', 'Projects'],
+                    ['papers', 'Papers'],
+                    ['experiments', 'Experiments'],
+                  ] as [Tab, string][]).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`view-switcher-btn ${tab === key ? 'active' : ''}`}
+                      style={tab === key ? { background: '#97f827', color: '#08172b' } : { color: '#e2e8f0' }}
+                      onClick={() => setTab(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <a
+                  href="/research/new"
+                  className="btn btn-accent btn-sm rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none fw-bold"
+                >
+                  <i className="bi bi-plus-lg" />
+                  <span>New Research Project</span>
+                </a>
               </div>
             </div>
           </div>
@@ -494,9 +503,9 @@ function ResearchPageContent() {
                     </p>
                   </div>
                   <div>
-                    <button type="button" className="btn btn-primary-ayuob btn-sm rounded-3 px-3 fw-semibold" onClick={() => setTab('projects')}>
+                    <a href="/research/new" className="btn btn-primary-ayuob btn-sm rounded-3 px-3 fw-semibold text-decoration-none">
                       Start Research →
-                    </button>
+                    </a>
                   </div>
                 </div>
               </div>
@@ -523,7 +532,7 @@ function ResearchPageContent() {
                       icon="bi-flask"
                       title="No research projects yet"
                       message="Define your research questions, hypotheses, and datasets."
-                      action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setTab('projects')}>Add Research Project</button>}
+                      action={<a href="/research/new" className="btn btn-accent btn-sm text-decoration-none">Add Research Project</a>}
                     />
                   ) : (
                     <div className="d-flex flex-column gap-3">
@@ -615,10 +624,10 @@ function ResearchPageContent() {
                   </div>
                   <div className="row g-2">
                     <div className="col-6">
-                      <button type="button" className="cal-quick-tile" onClick={() => setTab('projects')}>
+                      <a href="/research/new" className="cal-quick-tile text-decoration-none">
                         <i className="bi bi-folder-plus text-primary fs-5" />
                         <span>Add Research Project</span>
-                      </button>
+                      </a>
                     </div>
                     <div className="col-6">
                       <button type="button" className="cal-quick-tile" onClick={() => setTab('papers')}>

@@ -333,14 +333,13 @@ function GoalsPageContent() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1"
-              onClick={() => { setForm({ ...empty }); setError(null); }}
+            <a
+              href="/goals/new"
+              className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none"
             >
               <i className="bi bi-plus-lg" />
               <span>New Goal</span>
-            </button>
+            </a>
           </div>
         </div>
 

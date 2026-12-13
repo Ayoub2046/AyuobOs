@@ -260,10 +260,10 @@ export default function Dashboard() {
 
   const quickActions = [
     { href: '/projects/new', icon: 'bi-plus-lg', label: 'New Project', className: 'qa-project' },
-    { href: '/tasks?new=1', icon: 'bi-plus-lg', label: 'New Task', className: 'qa-task' },
+    { href: '/tasks/new', icon: 'bi-plus-lg', label: 'New Task', className: 'qa-task' },
     { href: '/notes?new=1', icon: 'bi-journal-plus', label: 'Add Note', className: 'qa-note' },
     { href: '/focus', icon: 'bi-play-fill', label: 'Start Focus', className: 'qa-focus' },
-    { href: '/goals?new=1', icon: 'bi-trophy', label: 'Set Goal', className: 'qa-goal' },
+    { href: '/goals/new', icon: 'bi-trophy', label: 'Set Goal', className: 'qa-goal' },
   ];
 
   async function toggleTask(task: Task) {
@@ -388,7 +388,7 @@ export default function Dashboard() {
               <a className="dash-link" href="/tasks">View all →</a>
             </div>
             {tasks.loading ? <LoadingSkeleton rows={5} /> : tasks.error ? <ErrorBanner error={tasks.error} onRetry={() => void tasks.reload()} /> : todayTasks.length === 0 ? (
-              <EmptyState icon="bi-check2-circle" title="Nothing scheduled today" message="Add a task to plan your day." action={<a className="btn btn-accent btn-sm" href="/tasks?new=1">Create task</a>} />
+              <EmptyState icon="bi-check2-circle" title="Nothing scheduled today" message="Add a task to plan your day." action={<a className="btn btn-accent btn-sm" href="/tasks/new">Create task</a>} />
             ) : (
               <div className="d-flex flex-column flex-grow-1">
                 {todayTasks.map((t) => {
@@ -409,7 +409,7 @@ export default function Dashboard() {
                     </div>
                   );
                 })}
-                <a className="btn btn-outline-secondary btn-sm w-100 mt-auto pt-2 pb-2" href="/tasks?new=1">
+                <a className="btn btn-outline-secondary btn-sm w-100 mt-auto pt-2 pb-2" href="/tasks/new">
                   <i className="bi bi-plus-lg me-1" />Add task
                 </a>
               </div>
@@ -491,7 +491,7 @@ export default function Dashboard() {
               <a className="dash-link" href="/goals">View all →</a>
             </div>
             {goals.loading ? <LoadingSkeleton rows={5} /> : goals.items.length === 0 ? (
-              <EmptyState icon="bi-bullseye" title="No goals yet" message="Define your next milestone." action={<a className="btn btn-accent btn-sm" href="/goals?new=1">Create goal</a>} />
+              <EmptyState icon="bi-bullseye" title="No goals yet" message="Define your next milestone." action={<a className="btn btn-accent btn-sm" href="/goals/new">Create goal</a>} />
             ) : (
               <div className="d-flex align-items-center gap-3">
                 <div style={{ width: 146, flexShrink: 0 }}>
