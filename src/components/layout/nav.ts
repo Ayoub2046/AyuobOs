@@ -24,6 +24,7 @@ export const navItems: NavItem[] = [
   { href: '/achievements', label: 'Achievements', icon: 'bi-trophy-fill' },
   { href: '/reports', label: 'Reports', icon: 'bi-file-earmark-bar-graph-fill' },
   { href: '/notifications', label: 'Notifications', icon: 'bi-bell-fill' },
+  { href: '/recycle-bin', label: 'Recycle Bin', icon: 'bi-trash3-fill' },
   { href: '/settings', label: 'Settings', icon: 'bi-gear-fill' },
 ];
 

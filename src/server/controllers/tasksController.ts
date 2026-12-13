@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { genericCrud } from './generic.js';
 import { getAdmin } from '../services/supabase.js';
 import { createRecord, getRecord, updateRecord } from '../services/crud.js';
+import { archiveBeforeDelete } from '../services/recycleBin.js';
 import { ok, AppError } from '../utils/response.js';
 import { parse, parseId } from '../utils/validate.js';
 import { logActivity } from '../utils/activity.js';
@@ -103,10 +104,13 @@ export const subtasksController = {
     ok(res, await updateRecord('subtasks', parseId(req.params.id), req.userId, values));
   },
   async remove(req: Request, res: Response) {
+    const id = parseId(req.params.id);
+    const existing = await getRecord('subtasks', id, req.userId);
+    await archiveBeforeDelete('subtasks', existing, req.userId);
     const db = getAdmin();
-    const { data, error } = await db.from('subtasks').delete().eq('id', parseId(req.params.id)).eq('user_id', req.userId).select('id').maybeSingle();
+    const { data, error } = await db.from('subtasks').delete().eq('id', id).eq('user_id', req.userId).select('id').maybeSingle();
     if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
     if (!data) throw new AppError('Subtask not found', 404, 'NOT_FOUND');
-    ok(res, { deleted: true });
+    ok(res, { deleted: true, archived: true });
   },
 };

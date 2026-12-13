@@ -31,6 +31,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
   const [path, setPath] = useState('');
   const [unread, setUnread] = useState(0);
   const [pendingTasks, setPendingTasks] = useState(0);
+  const [trashCount, setTrashCount] = useState(0);
   const { profile, settings } = useAuth();
   const { mode, toggle } = useTheme();
   const track = resolveLearningTrack(profile, settings);
@@ -41,6 +42,9 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
       .catch(() => undefined);
     void api.get<{ stats?: { pending_tasks?: number } }>('/api/analytics/summary')
       .then((r) => setPendingTasks(Number(r.stats?.pending_tasks ?? 0)))
+      .catch(() => undefined);
+    void api.get<{ count: number }>('/api/recycle-bin/count')
+      .then((r) => setTrashCount(Number(r.count ?? 0)))
       .catch(() => undefined);
   }, []);
 
@@ -128,6 +132,9 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
                 {item.href === '/users' && <span className="nav-badge nav-badge-brand">Admin</span>}
                 {item.href === '/notifications' && unread > 0 && (
                   <span className="nav-badge nav-badge-count">{unread > 99 ? '99+' : unread}</span>
+                )}
+                {item.href === '/recycle-bin' && trashCount > 0 && (
+                  <span className="nav-badge nav-badge-tasks">{trashCount > 99 ? '99+' : trashCount}</span>
                 )}
               </a>
             );

@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import type { z } from 'zod';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord, type CrudOptions } from '../services/crud.js';
+import { archiveBeforeDelete, isRestorableTable } from '../services/recycleBin.js';
 import { ok } from '../utils/response.js';
 import { parse, parseId } from '../utils/validate.js';
 import { logActivity } from '../utils/activity.js';
@@ -71,13 +72,14 @@ export function genericCrud(options: GenericCrudOptions) {
     },
     async remove(req: Request, res: Response) {
       const id = parseId(req.params.id);
+      const existing = await getRecord(table, id, req.userId);
       if (options.beforeDelete) {
-        const existing = await getRecord(table, id, req.userId);
         await options.beforeDelete(existing, req);
       }
+      const archived = await archiveBeforeDelete(table, existing, req.userId);
       await deleteRecord(table, id, req.userId);
-      logActivity(req, 'delete', entity, id);
-      ok(res, { id, deleted: true });
+      logActivity(req, 'delete', entity, id, { title: existing.title ?? existing.name ?? null });
+      ok(res, { id, deleted: true, archived: archived && isRestorableTable(table) });
     },
   };
 }

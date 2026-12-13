@@ -145,6 +145,7 @@ export const profileController = {
     const { data, error, count } = await getAdmin()
       .from('activity_logs').select('*', { count: 'exact' })
       .eq('user_id', req.userId)
+      .neq('action', 'recycle_bin')
       .order('created_at', { ascending: false })
       .range(from, from + query.pageSize - 1);
     if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');

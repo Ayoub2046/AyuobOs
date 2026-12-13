@@ -130,7 +130,7 @@ export default function ProjectCard({ project, view = 'grid', onChanged }: Proje
   async function remove() {
     try {
       await api.del(`/api/projects/${project.id}`);
-      toast.success('Project deleted', project.name);
+      toast.success('Moved to Recycle Bin', `${project.name} can be restored anytime from Recycle Bin.`);
       onChanged?.();
     } catch (err) {
       toast.error('Could not delete project', err instanceof Error ? err.message : undefined);
@@ -176,10 +176,10 @@ export default function ProjectCard({ project, view = 'grid', onChanged }: Proje
             <i className="bi bi-arrow-right" />
           </a>{' '}
           <ConfirmDialog
-            title="Delete project?"
-            message={<><strong>{project.name}</strong> and its milestones will be permanently deleted. Tasks will remain but become unassigned.</>}
+            title="Move project to Recycle Bin?"
+            message={<><strong>{project.name}</strong> and its milestones will be moved to your Recycle Bin where you can restore them anytime.</>}
             danger
-            confirmLabel="Delete project"
+            confirmLabel="Move to Recycle Bin"
             onConfirm={remove}
             trigger={(open) => (
               <button className="btn btn-sm btn-outline-danger" onClick={open} aria-label="Delete project">
@@ -267,10 +267,10 @@ export default function ProjectCard({ project, view = 'grid', onChanged }: Proje
           <div className="text-muted-ayuob text-truncate" style={{ fontSize: '0.73rem' }}>{project.category}</div>
         </div>
         <ConfirmDialog
-          title="Delete project?"
-          message={<><strong>{project.name}</strong> will be permanently deleted.</>}
+          title="Move project to Recycle Bin?"
+          message={<><strong>{project.name}</strong> will be moved to your Recycle Bin so you can restore it anytime.</>}
           danger
-          confirmLabel="Delete project"
+          confirmLabel="Move to Recycle Bin"
           onConfirm={remove}
           trigger={(open) => (
             <button type="button" className="btn btn-sm border-0 text-muted-ayuob p-1" onClick={open} aria-label="Delete project" title="Delete project">

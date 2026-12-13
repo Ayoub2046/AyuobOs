@@ -105,7 +105,11 @@ export const api = {
   post: <T>(path: string, body?: unknown) => apiFetch<T>(path, { method: 'POST', body }),
   patch: <T>(path: string, body?: unknown) => apiFetch<T>(path, { method: 'PATCH', body }),
   put: <T>(path: string, body?: unknown) => apiFetch<T>(path, { method: 'PUT', body }),
-  del: <T>(path: string) => apiFetch<T>(path, { method: 'DELETE' }),
+  del: <T>(path: string, body?: unknown) =>
+    apiFetch<T>(path, { method: 'DELETE', body }).then((res) => {
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('ayuob:refresh-counts'));
+      return res;
+    }),
 };
 
 /** Fire-and-forget activity log helper. */

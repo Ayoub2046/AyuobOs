@@ -693,10 +693,10 @@ function ProjectDetailPageContent({ id }: { id: string }) {
             <span>Duplicate</span>
           </button>
           <ConfirmDialog
-            title="Delete project?"
-            message="This project and its milestones will be permanently deleted."
+            title="Move project to Recycle Bin?"
+            message="This project and its milestones will be moved to your Recycle Bin, where you can restore them anytime."
             danger
-            confirmLabel="Delete project"
+            confirmLabel="Move to Recycle Bin"
             onConfirm={async () => {
               await api.del(`/api/projects/${id}`);
               window.location.replace('/projects');
@@ -1866,10 +1866,10 @@ function ProjectDetailPageContent({ id }: { id: string }) {
                     Deleting a project permanently removes its milestones. Linked tasks remain in your account as unassigned.
                   </p>
                   <ConfirmDialog
-                    title="Delete project?"
-                    message="This cannot be undone."
+                    title="Move project to Recycle Bin?"
+                    message="This project and its milestones will be moved to your Recycle Bin so you can restore them later if needed."
                     danger
-                    confirmLabel="Delete permanently"
+                    confirmLabel="Move to Recycle Bin"
                     onConfirm={async () => {
                       await api.del(`/api/projects/${id}`);
                       window.location.replace('/projects');
