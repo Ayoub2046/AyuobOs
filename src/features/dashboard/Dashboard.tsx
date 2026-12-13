@@ -261,7 +261,7 @@ export default function Dashboard() {
   const quickActions = [
     { href: '/projects/new', icon: 'bi-plus-lg', label: 'New Project', className: 'qa-project' },
     { href: '/tasks/new', icon: 'bi-plus-lg', label: 'New Task', className: 'qa-task' },
-    { href: '/notes?new=1', icon: 'bi-journal-plus', label: 'Add Note', className: 'qa-note' },
+    { href: '/notes/new', icon: 'bi-journal-plus', label: 'Add Note', className: 'qa-note' },
     { href: '/focus', icon: 'bi-play-fill', label: 'Start Focus', className: 'qa-focus' },
     { href: '/goals/new', icon: 'bi-trophy', label: 'Set Goal', className: 'qa-goal' },
   ];

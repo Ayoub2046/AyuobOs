@@ -365,13 +365,12 @@ function NotesPageContent() {
 
               {/* Action + Sort row */}
               <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
-                <button
-                  type="button"
-                  className="btn btn-accent btn-sm rounded-pill px-3 fw-semibold"
-                  onClick={() => { setForm({ ...empty }); setPreview(false); setError(null); }}
+                <a
+                  href="/notes/new"
+                  className="btn btn-accent btn-sm rounded-pill px-3 fw-semibold text-decoration-none"
                 >
                   <i className="bi bi-plus-lg me-1" />New Note
-                </button>
+                </a>
                 <select
                   className="form-select form-select-sm w-auto rounded-pill ms-auto"
                   aria-label="Sort notes"
@@ -415,7 +414,7 @@ function NotesPageContent() {
                   icon="bi-sticky"
                   title={notes.items.length === 0 ? 'No notes yet' : 'No matching notes'}
                   message="Capture ideas, technical docs, and research notes."
-                  action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setForm({ ...empty })}>Create note</button>}
+                  action={<a href="/notes/new" className="btn btn-accent btn-sm text-decoration-none">Create note</a>}
                 />
               ) : (
                 <div className="d-flex flex-column gap-2" style={{ maxHeight: 650, overflowY: 'auto' }}>
@@ -488,7 +487,7 @@ function NotesPageContent() {
                   icon="bi-journal-text"
                   title="Select or create a note"
                   message="Pick any note from the left panel to read its formatted Markdown content, tags, and key points."
-                  action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setForm({ ...empty })}>Create New Note</button>}
+                  action={<a href="/notes/new" className="btn btn-accent btn-sm text-decoration-none">Create New Note</a>}
                 />
               ) : (
                 <>

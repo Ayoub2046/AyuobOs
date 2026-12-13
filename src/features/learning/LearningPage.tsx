@@ -670,23 +670,19 @@ function LearningPageContent() {
                   </div>
                   <div className="row g-2">
                     <div className="col-6">
-                      <button type="button" className="cal-quick-tile" onClick={() => setTab('courses')}>
+                      <a href="/learning/courses/new" className="cal-quick-tile text-decoration-none">
                         <i className="bi bi-book text-primary fs-5" />
-                        <span>Browse Courses</span>
-                      </button>
+                        <span>Add Course</span>
+                      </a>
                     </div>
                     <div className="col-6">
-                      <button
-                        type="button"
-                        className="cal-quick-tile"
-                        onClick={() => setSessionModal({ open: true, pathId: '', title: '', duration: 45, notes: '' })}
-                      >
+                      <a href="/learning/sessions/new" className="cal-quick-tile text-decoration-none">
                         <i className="bi bi-clock-history text-success fs-5" />
                         <span>Log Session</span>
-                      </button>
+                      </a>
                     </div>
                     <div className="col-6">
-                      <a href="/notes?new=1" className="cal-quick-tile">
+                      <a href="/notes/new?category=Academic" className="cal-quick-tile">
                         <i className="bi bi-journal-plus text-purple fs-5" />
                         <span>Take Notes</span>
                       </a>
@@ -766,6 +762,7 @@ function LearningPageContent() {
                 columns={pathColumns}
                 query={{ page_size: 100 }}
                 icon="bi-signpost-split-fill"
+                createHref="/learning/new"
                 onChanged={reloadAll}
               />
             )}
@@ -777,6 +774,7 @@ function LearningPageContent() {
                 columns={courseColumns}
                 query={{ page_size: 100 }}
                 icon="bi-mortarboard"
+                createHref="/learning/courses/new"
                 onChanged={reloadAll}
               />
             )}
@@ -788,6 +786,7 @@ function LearningPageContent() {
                 columns={sessionColumns}
                 query={{ page_size: 100, sort: 'session_date', dir: 'desc' }}
                 icon="bi-journal-text"
+                createHref="/learning/sessions/new"
                 initial={{ session_date: new Date().toISOString().slice(0, 10) }}
                 onChanged={reloadAll}
               />
@@ -800,6 +799,7 @@ function LearningPageContent() {
                 columns={skillColumns}
                 query={{ page_size: 100 }}
                 icon="bi-bar-chart-steps"
+                createHref="/learning/skills/new"
                 onChanged={reloadAll}
               />
             )}

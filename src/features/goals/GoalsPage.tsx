@@ -548,7 +548,7 @@ function GoalsPageContent() {
                   icon="bi-bullseye"
                   title={goals.items.length === 0 ? 'No goals yet' : 'No goals in this timeframe'}
                   message="Set a measurable goal and break it into milestones."
-                  action={<button type="button" className="btn btn-accent" onClick={() => setForm({ ...empty })}>Create goal</button>}
+                  action={<a href="/goals/new" className="btn btn-accent text-decoration-none">Create goal</a>}
                 />
               </div>
             ) : view === 'grid' ? (
@@ -745,13 +745,12 @@ function GoalsPageContent() {
                   Dream Big,<br />Achieve More!
                 </h4>
                 <p className="promo-sub mb-3">“Your goals are the roadmap to a greater future.”</p>
-                <button
-                  type="button"
-                  className="btn btn-accent btn-sm rounded-pill px-3 fw-semibold"
-                  onClick={() => { setForm({ ...empty }); setError(null); }}
+                <a
+                  href="/goals/new"
+                  className="btn btn-accent btn-sm rounded-pill px-3 fw-semibold text-decoration-none"
                 >
                   Keep Going →
-                </button>
+                </a>
               </div>
             </div>
           </div>

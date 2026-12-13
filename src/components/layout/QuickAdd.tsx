@@ -4,9 +4,14 @@ export default function QuickAdd({ compact = false }: { compact?: boolean }) {
     { href: '/projects/new', icon: 'bi-kanban', label: 'New project' },
     { href: '/calendar/new', icon: 'bi-calendar-plus', label: 'Add event' },
     { href: '/goals/new', icon: 'bi-bullseye', label: 'New goal' },
+    { href: '/notes/new', icon: 'bi-sticky', label: 'New note' },
     { href: '/learning/new', icon: 'bi-mortarboard', label: 'New learning path' },
+    { href: '/learning/courses/new', icon: 'bi-book', label: 'New course' },
     { href: '/research/new', icon: 'bi-eyedropper', label: 'New research project' },
-    { href: '/notes?new=1', icon: 'bi-sticky', label: 'Add note' },
+    { href: '/research/papers/new', icon: 'bi-file-earmark-richtext', label: 'New research paper' },
+    { href: '/research/experiments/new', icon: 'bi-activity', label: 'New experiment' },
+    { href: '/business/projects/new', icon: 'bi-briefcase', label: 'New business project' },
+    { href: '/achievements/new', icon: 'bi-trophy', label: 'New achievement' },
     { href: '/focus', icon: 'bi-stopwatch', label: 'Start focus session' },
   ];
 

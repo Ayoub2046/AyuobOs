@@ -38,6 +38,7 @@ interface Props<T> {
   emptyMessage?: string;
   icon?: string;
   createLabel?: string;
+  createHref?: string;
   initial?: Record<string, unknown>;
   onChanged?: () => void;
   extra?: ReactNode;
@@ -50,7 +51,7 @@ function initialForm(fields: Field[], initial?: Record<string, unknown>): Record
 }
 
 /** Reusable CRUD UI: list, create, edit, delete, validation, confirmations. */
-export default function ResourceManager<T extends { id: string }>({ title, path, fields, columns, query, deps = [], emptyTitle = `No ${title.toLowerCase()}`, emptyMessage, icon = 'bi-list', createLabel, initial, onChanged, extra }: Props<T>) {
+export default function ResourceManager<T extends { id: string }>({ title, path, fields, columns, query, deps = [], emptyTitle = `No ${title.toLowerCase()}`, emptyMessage, icon = 'bi-list', createLabel, createHref, initial, onChanged, extra }: Props<T>) {
   const list = useApiList<T>(path, query, deps);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -99,12 +100,28 @@ export default function ResourceManager<T extends { id: string }>({ title, path,
     <div className="card-ayuob">
       <div className="card-header d-flex justify-content-between align-items-center">
         <span>{title} <span className="small text-muted-ayuob fw-normal">· {list.total}</span></span>
-        <div className="d-flex gap-2">{extra}<button className="btn btn-accent btn-sm" onClick={openNew}><i className="bi bi-plus-lg me-1" />{createLabel ?? `New ${title.replace(/s$/, '').toLowerCase()}`}</button></div>
+        <div className="d-flex gap-2">
+          {extra}
+          {createHref ? (
+            <a href={createHref} className="btn btn-accent btn-sm text-decoration-none">
+              <i className="bi bi-plus-lg me-1" />{createLabel ?? `New ${title.replace(/s$/, '').toLowerCase()}`}
+            </a>
+          ) : (
+            <button className="btn btn-accent btn-sm" onClick={openNew}>
+              <i className="bi bi-plus-lg me-1" />{createLabel ?? `New ${title.replace(/s$/, '').toLowerCase()}`}
+            </button>
+          )}
+        </div>
       </div>
       <div className="card-body">
         <ErrorBanner error={list.error} onRetry={() => void list.reload()} />
         {list.loading ? <LoadingSkeleton rows={4} /> : list.items.length === 0 ? (
-          <EmptyState icon={icon} title={emptyTitle} message={emptyMessage ?? `Create your first ${title.toLowerCase().replace(/s$/, '')} to get started.`} action={<button className="btn btn-accent btn-sm" onClick={openNew}>Create</button>} />
+          <EmptyState
+            icon={icon}
+            title={emptyTitle}
+            message={emptyMessage ?? `Create your first ${title.toLowerCase().replace(/s$/, '')} to get started.`}
+            action={createHref ? <a href={createHref} className="btn btn-accent btn-sm text-decoration-none">Create</a> : <button className="btn btn-accent btn-sm" onClick={openNew}>Create</button>}
+          />
         ) : (
           <div className="table-responsive"><table className="table table-ayuob table-hover align-middle mb-0">
             <thead><tr>{columns.map((c) => <th key={c.key}>{c.label}</th>)}<th className="text-end">Actions</th></tr></thead>

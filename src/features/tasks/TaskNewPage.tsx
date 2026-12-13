@@ -171,7 +171,11 @@ function TaskNewPageContent() {
   const [dueDate, setDueDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dueTime, setDueTime] = useState('10:00');
   const [reminder, setReminder] = useState('1 hour before');
-  const [category, setCategory] = useState('Learning');
+  const [category, setCategory] = useState(() => {
+    if (typeof window === 'undefined') return 'Learning';
+    const c = new URLSearchParams(window.location.search).get('category');
+    return c && CATEGORIES.includes(c) ? c : 'Learning';
+  });
   const [projectId, setProjectId] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');

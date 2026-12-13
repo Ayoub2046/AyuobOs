@@ -343,11 +343,11 @@ function BusinessPageContent() {
                     <i className="bi bi-plus-lg me-1" />New Business Item
                   </button>
                   <ul className="dropdown-menu dropdown-menu-end shadow border-ayuob">
-                    <li><button type="button" className="dropdown-item" onClick={() => setTab('projects')}><i className="bi bi-kanban me-2" />Business Project</button></li>
-                    <li><button type="button" className="dropdown-item" onClick={() => setTab('clients')}><i className="bi bi-people me-2" />New Client</button></li>
-                    <li><button type="button" className="dropdown-item" onClick={() => setTab('assignments')}><i className="bi bi-check2-square me-2" />New Assignment</button></li>
-                    <li><button type="button" className="dropdown-item" onClick={() => setTab('finance')}><i className="bi bi-currency-dollar me-2" />Revenue / Expense</button></li>
-                    <li><button type="button" className="dropdown-item" onClick={() => setTab('ideas')}><i className="bi bi-lightbulb me-2" />Business Idea</button></li>
+                    <li><a className="dropdown-item" href="/business/projects/new"><i className="bi bi-kanban me-2" />Business Project</a></li>
+                    <li><a className="dropdown-item" href="/business/clients/new"><i className="bi bi-people me-2" />New Client</a></li>
+                    <li><a className="dropdown-item" href="/tasks/new?category=Business"><i className="bi bi-check2-square me-2" />New Assignment</a></li>
+                    <li><a className="dropdown-item" href="/business/transactions/new"><i className="bi bi-currency-dollar me-2" />Revenue / Expense</a></li>
+                    <li><a className="dropdown-item" href="/notes/new?category=Business"><i className="bi bi-lightbulb me-2" />Business Idea</a></li>
                   </ul>
                 </div>
               </div>
@@ -557,7 +557,7 @@ function BusinessPageContent() {
                       icon="bi-briefcase"
                       title="No business projects yet"
                       message="Create a project with category Business to track it here."
-                      action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setTab('projects')}>Add Business Project</button>}
+                      action={<a href="/business/projects/new" className="btn btn-accent btn-sm text-decoration-none">Add Business Project</a>}
                     />
                   ) : (
                     <div className="d-flex flex-column gap-3">
@@ -682,22 +682,22 @@ function BusinessPageContent() {
                   </div>
                   <div className="row g-2">
                     <div className="col-6">
-                      <button type="button" className="btn btn-primary-ayuob btn-sm w-100 py-2 rounded-3 d-flex flex-column align-items-center gap-1" onClick={() => setTab('projects')}>
+                      <a href="/business/projects/new" className="btn btn-primary-ayuob btn-sm w-100 py-2 rounded-3 d-flex flex-column align-items-center gap-1 text-decoration-none">
                         <i className="bi bi-folder-plus fs-5" />
                         <span style={{ fontSize: '0.73rem' }}>Add Project</span>
-                      </button>
+                      </a>
                     </div>
                     <div className="col-6">
-                      <button type="button" className="btn btn-accent btn-sm w-100 py-2 rounded-3 d-flex flex-column align-items-center gap-1" onClick={() => setTab('clients')}>
+                      <a href="/business/clients/new" className="btn btn-accent btn-sm w-100 py-2 rounded-3 d-flex flex-column align-items-center gap-1 text-decoration-none">
                         <i className="bi bi-person-plus-fill fs-5" />
                         <span style={{ fontSize: '0.73rem' }}>Add Client</span>
-                      </button>
+                      </a>
                     </div>
                     <div className="col-6">
-                      <button type="button" className="cal-quick-tile" onClick={() => setTab('finance')}>
+                      <a href="/business/transactions/new" className="cal-quick-tile text-decoration-none">
                         <i className="bi bi-receipt-cutoff text-primary fs-5" />
                         <span>Log Invoice</span>
-                      </button>
+                      </a>
                     </div>
                     <div className="col-6">
                       <a href="/reports" className="cal-quick-tile">
@@ -741,6 +741,7 @@ function BusinessPageContent() {
             columns={projectColumns}
             query={{ category: 'Business', page_size: 100 }}
             icon="bi-briefcase"
+            createHref="/business/projects/new"
             initial={{ category: 'Business' }}
             onChanged={reloadAll}
           />
@@ -753,6 +754,7 @@ function BusinessPageContent() {
             columns={clientColumns}
             query={{ page_size: 100 }}
             icon="bi-people"
+            createHref="/business/clients/new"
             onChanged={reloadAll}
           />
         )}
@@ -764,6 +766,7 @@ function BusinessPageContent() {
             columns={taskColumns}
             query={{ category: 'Business', page_size: 100 }}
             icon="bi-check2-square"
+            createHref="/tasks/new?category=Business"
             initial={{ category: 'Business' }}
             onChanged={reloadAll}
           />
@@ -808,6 +811,7 @@ function BusinessPageContent() {
               columns={transactionColumns}
               query={{ page_size: 200, sort: 'transaction_date', dir: 'desc' }}
               icon="bi-currency-exchange"
+              createHref="/business/transactions/new"
               onChanged={reloadAll}
             />
           </>
@@ -821,6 +825,7 @@ function BusinessPageContent() {
             columns={ideaColumns}
             query={{ category: 'Business', page_size: 100 }}
             icon="bi-lightbulb"
+            createHref="/notes/new?category=Business"
             initial={{ category: 'Business' }}
             onChanged={reloadAll}
           />

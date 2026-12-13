@@ -630,22 +630,22 @@ function ResearchPageContent() {
                       </a>
                     </div>
                     <div className="col-6">
-                      <button type="button" className="cal-quick-tile" onClick={() => setTab('papers')}>
+                      <a href="/research/papers/new" className="cal-quick-tile text-decoration-none">
                         <i className="bi bi-file-earmark-plus text-primary fs-5" />
-                        <span>Save Paper (PDF/Link)</span>
-                      </button>
+                        <span>New Research Paper</span>
+                      </a>
                     </div>
                     <div className="col-6">
-                      <a href="/notes?new=1" className="cal-quick-tile">
+                      <a href="/notes/new?category=Research" className="cal-quick-tile">
                         <i className="bi bi-journal-text text-primary fs-5" />
                         <span>Write Notes</span>
                       </a>
                     </div>
                     <div className="col-6">
-                      <button type="button" className="cal-quick-tile" onClick={() => setTab('experiments')}>
-                        <i className="bi bi-globe2 text-primary fs-5" />
-                        <span>Log Experiment</span>
-                      </button>
+                      <a href="/research/experiments/new" className="cal-quick-tile text-decoration-none">
+                        <i className="bi bi-activity text-primary fs-5" />
+                        <span>New Experiment</span>
+                      </a>
                     </div>
                   </div>
                 </div>
@@ -761,6 +761,7 @@ function ResearchPageContent() {
                 columns={projectColumns}
                 query={{ page_size: 100 }}
                 icon="bi-flask"
+                createHref="/research/new"
                 onChanged={reloadAll}
               />
             )}
@@ -772,6 +773,7 @@ function ResearchPageContent() {
                 columns={paperColumns}
                 query={{ page_size: 100 }}
                 icon="bi-file-earmark-text"
+                createHref="/research/papers/new"
                 onChanged={reloadAll}
               />
             )}
@@ -782,6 +784,7 @@ function ResearchPageContent() {
                 fields={experimentFields}
                 columns={experimentColumns}
                 query={{ page_size: 100 }}
+                createHref="/research/experiments/new"
                 icon="bi-beaker"
                 onChanged={reloadAll}
               />

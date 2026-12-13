@@ -117,9 +117,9 @@ function AchievementsPageContent() {
             <button type="button" className="btn btn-outline-secondary btn-sm rounded-3 px-3 py-2 fw-semibold" onClick={() => void sync()} disabled={syncing}>
               <i className="bi bi-arrow-repeat me-1" />{syncing ? 'Syncing…' : 'Sync Records'}
             </button>
-            <button type="button" className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1" onClick={() => setTab('manage')}>
+            <a href="/achievements/new" className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none">
               <i className="bi bi-plus-lg" />Add Achievement
-            </button>
+            </a>
           </div>
         </div>
 
@@ -167,7 +167,7 @@ function AchievementsPageContent() {
                   action={
                     <div className="d-flex justify-content-center gap-2">
                       <button type="button" className="btn btn-accent btn-sm" onClick={() => void sync()}>Sync now</button>
-                      <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setTab('manage')}>Add manually</button>
+                      <a href="/achievements/new" className="btn btn-outline-secondary btn-sm text-decoration-none">Add manually</a>
                     </div>
                   }
                 />
@@ -238,6 +238,7 @@ function AchievementsPageContent() {
             columns={columns}
             query={{ source: 'manual', page_size: 200 }}
             icon="bi-trophy"
+            createHref="/achievements/new"
             initial={{ earned_at: new Date().toISOString().slice(0, 16) }}
             onChanged={() => void all.reload()}
           />

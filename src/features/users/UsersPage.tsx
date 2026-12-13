@@ -183,14 +183,13 @@ function UsersPageContent() {
             </div>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-2 fw-semibold"
-            onClick={openCreate}
+          <a
+            href="/users/new"
+            className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-2 fw-semibold text-decoration-none"
           >
             <i className="bi bi-person-plus-fill" />
             <span>Create Friend Account</span>
-          </button>
+          </a>
         </div>
 
         {/* 4 Pastel KPI Cards */}
