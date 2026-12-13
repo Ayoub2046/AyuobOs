@@ -27,8 +27,14 @@ export async function handleExpressRequest(request: Request): Promise<Response> 
     ? null
     : Buffer.from(await request.arrayBuffer());
 
-  if (bodyBytes && bodyBytes.length > 0 && !headers['content-length']) {
+  // Fetch already de-chunks & decompresses request bodies, so strip transport framing headers
+  // and set exact byte length for express.json().
+  delete headers['transfer-encoding'];
+  delete headers['content-encoding'];
+  if (bodyBytes && bodyBytes.length > 0) {
     headers['content-length'] = String(bodyBytes.length);
+  } else {
+    delete headers['content-length'];
   }
 
   const clientIp =

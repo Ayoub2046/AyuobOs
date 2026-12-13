@@ -302,7 +302,17 @@ function UsersPageContent() {
                       </td>
                       <td className="text-end">
                         {u.is_owner ? (
-                          <span className="small text-muted-ayuob">Protected</span>
+                          <div className="d-inline-flex align-items-center gap-2">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-secondary rounded-3"
+                              title="Update my password"
+                              onClick={() => { setResetTarget(u); setResetPwd(''); }}
+                            >
+                              <i className="bi bi-key me-1" />Password
+                            </button>
+                            <span className="small text-muted-ayuob">Protected</span>
+                          </div>
                         ) : (
                           <div className="d-inline-flex gap-1">
                             <button

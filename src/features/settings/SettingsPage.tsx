@@ -59,6 +59,8 @@ function SettingsPageContent() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -118,22 +120,27 @@ function SettingsPageContent() {
 
   async function changePassword(e: React.FormEvent) {
     e.preventDefault();
-    if (newPassword.length < 8 || newPassword !== confirmPassword) {
-      toast.error('Passwords must match and be at least 8 characters');
+    setPasswordError(null);
+    if (newPassword.length < 8) {
+      setPasswordError('Password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Passwords do not match.');
       return;
     }
     try {
       setBusy(true);
-      const supabase = getSupabase();
-      if (!supabase) throw new Error('Supabase is not configured');
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) throw error;
+      await api.post('/api/profile/password', { new_password: newPassword });
       setNewPassword('');
       setConfirmPassword('');
+      setShowPassword(false);
       setPasswordOpen(false);
-      toast.success('Password changed');
+      toast.success('Password updated successfully');
     } catch (err) {
-      toast.error('Could not change password', err instanceof Error ? err.message : undefined);
+      const msg = err instanceof Error ? err.message : 'Could not update password';
+      setPasswordError(msg);
+      toast.error('Could not change password', msg);
     } finally {
       setBusy(false);
     }
@@ -734,19 +741,46 @@ function SettingsPageContent() {
         )}
 
         {/* Change Password Modal */}
-        <Modal open={passwordOpen} onClose={() => setPasswordOpen(false)} title="Change Password">
+        <Modal open={passwordOpen} onClose={() => { setPasswordOpen(false); setPasswordError(null); }} title="Change Password">
           <form onSubmit={changePassword}>
+            {passwordError && <div className="alert alert-danger py-2 px-3 small">{passwordError}</div>}
             <div className="mb-3">
-              <label className="form-label small fw-semibold" htmlFor="new-password">New password</label>
-              <input id="new-password" type="password" className="form-control" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+              <label className="form-label small fw-semibold" htmlFor="new-password">New password (min 8 characters)</label>
+              <div className="input-group">
+                <input
+                  id="new-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  className="form-control"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary border-ayuob"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  <i className={`bi ${showPassword ? 'bi-eye-slash' : 'bi-eye'}`} />
+                </button>
+              </div>
             </div>
             <div className="mb-3">
-              <label className="form-label small fw-semibold" htmlFor="confirm-password">Confirm password</label>
-              <input id="confirm-password" type="password" className="form-control" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+              <label className="form-label small fw-semibold" htmlFor="confirm-password">Confirm new password</label>
+              <input
+                id="confirm-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                className="form-control"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
             </div>
             <div className="d-flex justify-content-end gap-2 mt-4">
-              <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setPasswordOpen(false)}>Cancel</button>
-              <button type="submit" className="btn btn-primary-ayuob btn-sm" disabled={busy}>Update Password</button>
+              <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => { setPasswordOpen(false); setPasswordError(null); }}>Cancel</button>
+              <button type="submit" className="btn btn-primary-ayuob btn-sm" disabled={busy}>
+                {busy ? 'Updating…' : 'Update Password'}
+              </button>
             </div>
           </form>
         </Modal>

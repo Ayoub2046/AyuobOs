@@ -232,6 +232,10 @@ export const reportExportCreate = z.object({
   rows: z.number().int().min(0).default(0),
 });
 
+export const passwordChangeSchema = z.object({
+  new_password: z.string().min(8, 'Password must be at least 8 characters').max(128),
+});
+
 export const activityCreate = z.object({
   action: text(100), entity_type: text(80), entity_id: uuid.nullable().optional(),
   metadata: z.record(z.unknown()).default({}),

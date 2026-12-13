@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
 import { getSupabase } from '../../services/supabase';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
+import Modal from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
 
 interface FormState {
@@ -37,7 +38,35 @@ function ProfilePageContent() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [avatarSrc, setAvatarSrc] = useState<string | null>(null);
+  const [pwdOpen, setPwdOpen] = useState(false);
+  const [newPwd, setNewPwd] = useState('');
+  const [confirmPwd, setConfirmPwd] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
+  const [pwdBusy, setPwdBusy] = useState(false);
+  const [pwdError, setPwdError] = useState<string | null>(null);
   const toast = useToast();
+
+  async function updatePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setPwdError(null);
+    if (newPwd.length < 8) { setPwdError('Password must be at least 8 characters.'); return; }
+    if (newPwd !== confirmPwd) { setPwdError('Passwords do not match.'); return; }
+    try {
+      setPwdBusy(true);
+      await api.post('/api/profile/password', { new_password: newPwd });
+      setNewPwd('');
+      setConfirmPwd('');
+      setShowPwd(false);
+      setPwdOpen(false);
+      toast.success('Password updated successfully');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not update password';
+      setPwdError(msg);
+      toast.error('Could not update password', msg);
+    } finally {
+      setPwdBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (profile) {
@@ -207,6 +236,16 @@ function ProfilePageContent() {
                     <span className="badge rounded-pill bg-success-subtle text-success-emphasis">{profile.is_owner ? 'Super Admin' : 'Member'}</span>
                   </div>
                 </div>
+
+                <div className="mt-3 pt-3 border-top border-ayuob">
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary btn-sm w-100 rounded-3 fw-semibold"
+                    onClick={() => { setPwdError(null); setPwdOpen(true); }}
+                  >
+                    <i className="bi bi-key-fill me-1" />Update Password
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -280,6 +319,50 @@ function ProfilePageContent() {
             </div>
           </div>
         )}
+
+        <Modal open={pwdOpen} onClose={() => { setPwdOpen(false); setPwdError(null); }} title="Update Password">
+          <form onSubmit={updatePassword}>
+            {pwdError && <div className="alert alert-danger py-2 px-3 small">{pwdError}</div>}
+            <div className="mb-3">
+              <label className="form-label small fw-semibold" htmlFor="pf-new-pwd">New password (min 8 characters)</label>
+              <div className="input-group">
+                <input
+                  id="pf-new-pwd"
+                  type={showPwd ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  className="form-control"
+                  value={newPwd}
+                  onChange={(e) => setNewPwd(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary border-ayuob"
+                  onClick={() => setShowPwd((v) => !v)}
+                  aria-label={showPwd ? 'Hide password' : 'Show password'}
+                >
+                  <i className={`bi ${showPwd ? 'bi-eye-slash' : 'bi-eye'}`} />
+                </button>
+              </div>
+            </div>
+            <div className="mb-3">
+              <label className="form-label small fw-semibold" htmlFor="pf-confirm-pwd">Confirm new password</label>
+              <input
+                id="pf-confirm-pwd"
+                type={showPwd ? 'text' : 'password'}
+                autoComplete="new-password"
+                className="form-control"
+                value={confirmPwd}
+                onChange={(e) => setConfirmPwd(e.target.value)}
+              />
+            </div>
+            <div className="d-flex justify-content-end gap-2 mt-4">
+              <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => { setPwdOpen(false); setPwdError(null); }}>Cancel</button>
+              <button type="submit" className="btn btn-accent btn-sm fw-semibold px-3" disabled={pwdBusy}>
+                {pwdBusy ? 'Updating…' : 'Update Password'}
+              </button>
+            </div>
+          </form>
+        </Modal>
     </AppShell>
   );
 }

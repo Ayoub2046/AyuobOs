@@ -8,6 +8,7 @@ import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 import { apiRouter } from './routes/index.js';
 import { loginConfigController } from './controllers/loginConfigController.js';
 import { asyncHandler } from './middleware/errorHandler.js';
+import { AppError } from './utils/response.js';
 
 export function createApp() {
   const app = express();
@@ -30,22 +31,48 @@ export function createApp() {
   }
 
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
-  app.use(cors({
-    origin(origin, callback) {
-      // Same-origin requests and server-to-server requests do not send an Origin header
-      // or match the deployed Vercel / custom host.
-      if (!origin) { callback(null, true); return; }
-      if (allowedOrigins.length === 0 || allowedOrigins.includes(origin)) { callback(null, true); return; }
-      if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) { callback(null, true); return; }
-      if (env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(origin)) {
-        callback(null, true);
-        return;
+  app.use(cors((req, callback) => {
+    const origin = req.headers.origin;
+    const baseOpts = {
+      methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+      credentials: true,
+    };
+
+    // Requests without an Origin header (curl, server-to-server, standard GETs)
+    if (!origin) {
+      callback(null, { ...baseOpts, origin: true });
+      return;
+    }
+
+    // Always allow same-origin requests on ANY custom domain (e.g. ayuobos.jsomtech.com)
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    if (rawHost) {
+      try {
+        const originHost = new URL(origin).host.toLowerCase();
+        if (originHost === rawHost.toLowerCase()) {
+          callback(null, { ...baseOpts, origin: true });
+          return;
+        }
+      } catch {
+        // Fall through to explicit allowlist checks
       }
-      callback(new Error(`Origin ${origin} not allowed by CORS`));
-    },
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-    credentials: true,
+    }
+
+    if (allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+      callback(null, { ...baseOpts, origin: true });
+      return;
+    }
+    if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) {
+      callback(null, { ...baseOpts, origin: true });
+      return;
+    }
+    if (env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(origin)) {
+      callback(null, { ...baseOpts, origin: true });
+      return;
+    }
+
+    callback(new AppError(`Origin ${origin} not allowed by CORS`, 403, 'CORS_DENIED'));
   }));
   app.use(express.json({ limit: '1mb' }));
   app.use(morgan(env.LOG_LEVEL, { skip: (req) => req.path === '/health' }));

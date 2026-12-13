@@ -4,7 +4,8 @@ import { getAdmin, ensureFilesBucket } from '../services/supabase.js';
 import { ok, AppError } from '../utils/response.js';
 import { parse } from '../utils/validate.js';
 import { parseListQuery } from '../utils/query.js';
-import { profileUpdate, settingsUpdate } from '../validators/schemas.js';
+import { profileUpdate, settingsUpdate, passwordChangeSchema } from '../validators/schemas.js';
+import { logActivity } from '../utils/activity.js';
 
 type UiPreferences = {
   accent_color?: string;
@@ -101,6 +102,16 @@ export const profileController = {
     const { data, error } = await admin.from('user_settings').update(patch).eq('user_id', req.userId).select('*').single();
     if (error) throw new AppError(error.message, 400, 'DATABASE_ERROR');
     ok(res, formatSettingsRow(data as Record<string, unknown>));
+  },
+
+  async updatePassword(req: Request, res: Response) {
+    const values = parse(passwordChangeSchema, req.body);
+    const { error } = await getAdmin().auth.admin.updateUserById(req.userId, {
+      password: values.new_password,
+    });
+    if (error) throw new AppError(error.message, 400, 'PASSWORD_UPDATE_FAILED');
+    logActivity(req, 'update', 'password', req.userId, { title: 'Password updated' });
+    ok(res, { updated: true });
   },
 
   async avatarUploadUrl(req: Request, res: Response) {

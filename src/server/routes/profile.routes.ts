@@ -7,6 +7,7 @@ profileRouter.get('/me', asyncHandler(profileController.me));
 profileRouter.patch('/me', asyncHandler(profileController.updateMe));
 profileRouter.get('/settings', asyncHandler(profileController.getSettings));
 profileRouter.patch('/settings', asyncHandler(profileController.updateSettings));
+profileRouter.post('/password', asyncHandler(profileController.updatePassword));
 profileRouter.post('/avatar-url', asyncHandler(profileController.avatarUploadUrl));
 profileRouter.get('/avatar-url', asyncHandler(profileController.avatarDownloadUrl));
 profileRouter.get('/activity', asyncHandler(profileController.activity));

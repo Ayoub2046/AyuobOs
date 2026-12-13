@@ -362,7 +362,6 @@ export default function LoginForm() {
                     <input type="checkbox" id="remember" {...register('remember')} />
                     <span>{t.remember}</span>
                   </label>
-                  <a className="login-link-green" href="/forgot-password">{t.forgot}</a>
                 </div>
 
                 <button type="submit" className="login-submit-btn w-100" disabled={isSubmitting}>
