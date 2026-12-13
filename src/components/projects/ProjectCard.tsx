@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Priority, Project, ProjectStatus } from '../../types';
 import ProgressBar from '../ui/ProgressBar';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useToast } from '../ui/Toast';
 import { api } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
+import {
+  PROJECT_IMAGE_ACCEPT,
+  uploadAndSaveProjectImage,
+  useProjectImageUrl,
+} from '../../services/projectImage';
 
 const statusBadgeStyle: Record<ProjectStatus, { bg: string; color: string; label?: string }> = {
   'In Progress': { bg: '#97f827', color: '#08172b' },
@@ -72,8 +77,6 @@ function progressBarColor(status: ProjectStatus, progress: number): string {
   return '#22c55e';
 }
 
-const projectImgCache = new Map<string, string>();
-
 interface ProjectCardProps {
   project: Project;
   view?: 'grid' | 'list';
@@ -88,30 +91,30 @@ export default function ProjectCard({ project, view = 'grid', onChanged }: Proje
   const progress = Math.round(Number(project.progress) || 0);
   const statusStyle = statusBadgeStyle[project.status] ?? { bg: '#94a3b8', color: '#fff' };
   const theme = coverTheme(project);
-  const [resolvedImg, setResolvedImg] = useState<string | null>(() => {
-    const raw = project.project_image;
-    if (!raw) return null;
-    if (raw.startsWith('http') || raw.startsWith('/')) return raw;
-    return projectImgCache.get(raw) ?? null;
-  });
-
-  useEffect(() => {
-    const raw = project.project_image;
-    if (!raw) { setResolvedImg(null); return; }
-    if (raw.startsWith('http') || raw.startsWith('/')) { setResolvedImg(raw); return; }
-    const cached = projectImgCache.get(raw);
-    if (cached) { setResolvedImg(cached); return; }
-    let cancelled = false;
-    void api.get<{ signedUrl: string }>('/api/projects/logo-url', { path: raw })
-      .then((res) => {
-        projectImgCache.set(raw, res.signedUrl);
-        if (!cancelled) setResolvedImg(res.signedUrl);
-      })
-      .catch(() => { if (!cancelled) setResolvedImg(null); });
-    return () => { cancelled = true; };
-  }, [project.project_image]);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [localImg, setLocalImg] = useState<string | null>(null);
+  const resolvedSigned = useProjectImageUrl(project.project_image);
+  const resolvedImg = localImg || resolvedSigned;
 
   const hasImage = Boolean(resolvedImg);
+
+  async function handlePhotoPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      setUploadingPhoto(true);
+      const uploaded = await uploadAndSaveProjectImage(project.id, file);
+      setLocalImg(uploaded.previewUrl);
+      toast.success('Project image updated', project.name);
+      onChanged?.();
+    } catch (err) {
+      toast.error('Could not upload image', err instanceof Error ? err.message : undefined);
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
 
   function toggleStar(e: React.MouseEvent) {
     e.preventDefault();
@@ -140,10 +143,14 @@ export default function ProjectCard({ project, view = 'grid', onChanged }: Proje
         <td>
           <div className="d-flex align-items-center gap-2">
             <span
-              className="rounded-3 d-inline-flex align-items-center justify-content-center flex-shrink-0"
-              style={{ width: 34, height: 34, background: theme.gradient, color: theme.dark ? '#fff' : theme.accent }}
+              className="rounded-3 d-inline-flex align-items-center justify-content-center flex-shrink-0 overflow-hidden"
+              style={{ width: 36, height: 36, background: theme.gradient, color: theme.dark ? '#fff' : theme.accent }}
             >
-              <i className={`bi ${theme.icon}`} />
+              {hasImage ? (
+                <img src={resolvedImg!} alt={project.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                <i className={`bi ${theme.icon}`} />
+              )}
             </span>
             <div>
               <a className="fw-semibold text-decoration-none" href={`/projects/${project.id}`}>{project.name}</a>
@@ -188,43 +195,68 @@ export default function ProjectCard({ project, view = 'grid', onChanged }: Proje
   return (
     <div className="project-card-v2">
       {/* Cover banner */}
-      <a href={`/projects/${project.id}`} className="project-cover text-decoration-none" style={hasImage ? undefined : { background: theme.gradient }}>
+      <div className="position-relative">
+        <input
+          ref={fileRef}
+          type="file"
+          accept={PROJECT_IMAGE_ACCEPT}
+          className="d-none"
+          onChange={(e) => void handlePhotoPick(e)}
+        />
+        <a href={`/projects/${project.id}`} className="project-cover text-decoration-none" style={hasImage ? undefined : { background: theme.gradient }}>
+          <button
+            type="button"
+            className={`project-star-btn ${starred ? 'starred' : ''}`}
+            aria-label={starred ? 'Unstar project' : 'Star project'}
+            onClick={toggleStar}
+          >
+            <i className={`bi ${starred ? 'bi-star-fill' : 'bi-star'}`} />
+          </button>
+
+          <span className="project-status-pill" style={{ background: statusStyle.bg, color: statusStyle.color }}>
+            {project.status}
+          </span>
+
+          {hasImage ? (
+            <img src={resolvedImg!} alt={project.name} />
+          ) : (
+            <div className="d-flex align-items-center justify-content-center w-100 h-100 position-relative">
+              <svg viewBox="0 0 280 110" className="position-absolute inset-0 w-100 h-100" preserveAspectRatio="none" aria-hidden="true">
+                <circle cx="240" cy="24" r="48" fill={theme.accent} opacity={theme.dark ? '0.14' : '0.18'} />
+                <circle cx="38" cy="96" r="42" fill={theme.accent} opacity={theme.dark ? '0.10' : '0.12'} />
+              </svg>
+              <span
+                className="d-inline-flex align-items-center justify-content-center rounded-4 shadow-sm position-relative"
+                style={{
+                  width: 48,
+                  height: 48,
+                  background: theme.dark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.88)',
+                  color: theme.dark ? theme.accent : theme.accent,
+                  fontSize: '1.4rem',
+                }}
+              >
+                <i className={`bi ${theme.icon}`} />
+              </span>
+            </div>
+          )}
+        </a>
         <button
           type="button"
-          className={`project-star-btn ${starred ? 'starred' : ''}`}
-          aria-label={starred ? 'Unstar project' : 'Star project'}
-          onClick={toggleStar}
+          className="project-photo-btn"
+          style={{ bottom: 20 }}
+          disabled={uploadingPhoto}
+          title={hasImage ? `Change photo for ${project.name}` : `Set photo for ${project.name}`}
+          aria-label={hasImage ? `Change photo for ${project.name}` : `Set photo for ${project.name}`}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            fileRef.current?.click();
+          }}
         >
-          <i className={`bi ${starred ? 'bi-star-fill' : 'bi-star'}`} />
+          <i className={`bi ${uploadingPhoto ? 'bi-arrow-repeat' : 'bi-camera-fill'}`} />
+          <span>{uploadingPhoto ? 'Saving…' : hasImage ? 'Change' : 'Set Photo'}</span>
         </button>
-
-        <span className="project-status-pill" style={{ background: statusStyle.bg, color: statusStyle.color }}>
-          {project.status}
-        </span>
-
-        {hasImage ? (
-          <img src={resolvedImg!} alt={project.name} />
-        ) : (
-          <div className="d-flex align-items-center justify-content-center w-100 h-100 position-relative">
-            <svg viewBox="0 0 280 110" className="position-absolute inset-0 w-100 h-100" preserveAspectRatio="none" aria-hidden="true">
-              <circle cx="240" cy="24" r="48" fill={theme.accent} opacity={theme.dark ? '0.14' : '0.18'} />
-              <circle cx="38" cy="96" r="42" fill={theme.accent} opacity={theme.dark ? '0.10' : '0.12'} />
-            </svg>
-            <span
-              className="d-inline-flex align-items-center justify-content-center rounded-4 shadow-sm position-relative"
-              style={{
-                width: 48,
-                height: 48,
-                background: theme.dark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.88)',
-                color: theme.dark ? theme.accent : theme.accent,
-                fontSize: '1.4rem',
-              }}
-            >
-              <i className={`bi ${theme.icon}`} />
-            </span>
-          </div>
-        )}
-      </a>
+      </div>
 
       {/* Body */}
       <div className="d-flex justify-content-between align-items-start gap-2">

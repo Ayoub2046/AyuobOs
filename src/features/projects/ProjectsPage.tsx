@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useApiList, useMutation } from '../../hooks/useApi';
 import { api } from '../../services/api';
@@ -8,9 +8,11 @@ import EmptyState from '../../components/ui/EmptyState';
 import ErrorBanner from '../../components/ui/ErrorBanner';
 import DataTable, { type Column } from '../../components/ui/DataTable';
 import ProjectCard from '../../components/projects/ProjectCard';
+import ProjectThumb from '../../components/projects/ProjectThumb';
 import PastelStatCard from '../../components/ui/PastelStatCard';
 import { DoughnutChart, GroupedBarChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
+import { PROJECT_IMAGE_ACCEPT, uploadAndSaveProjectImage } from '../../services/projectImage';
 
 type View = 'grid' | 'list' | 'kanban' | 'timeline';
 const statuses: ProjectStatus[] = ['Idea', 'Planning', 'In Progress', 'On Hold', 'In Review', 'Completed', 'Archived'];
@@ -84,8 +86,34 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
   const [priority, setPriority] = useState('');
   const [category, setCategory] = useState('');
   const [dragOver, setDragOver] = useState<ProjectStatus | null>(null);
+  const [uploadingProjectId, setUploadingProjectId] = useState<string | null>(null);
+  const listFileRef = useRef<HTMLInputElement | null>(null);
+  const pendingUploadProjectRef = useRef<Project | null>(null);
   const mutation = useMutation();
   const toast = useToast();
+
+  function triggerListImageUpload(project: Project) {
+    pendingUploadProjectRef.current = project;
+    listFileRef.current?.click();
+  }
+
+  async function handleListImagePick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const target = pendingUploadProjectRef.current;
+    pendingUploadProjectRef.current = null;
+    if (!file || !target) return;
+    try {
+      setUploadingProjectId(target.id);
+      await uploadAndSaveProjectImage(target.id, file);
+      toast.success('Project image updated', target.name);
+      await reload();
+    } catch (err) {
+      toast.error('Could not upload image', err instanceof Error ? err.message : undefined);
+    } finally {
+      setUploadingProjectId(null);
+    }
+  }
 
   const categories = useMemo(
     () => Array.from(new Set(items.map((p) => p.category).filter(Boolean))).sort(),
@@ -166,10 +194,13 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
       key: 'name',
       header: 'Project',
       render: (p) => (
-        <>
-          <a className="fw-semibold text-decoration-none" href={`/projects/${p.id}`}>{p.name}</a>
-          <div className="small text-muted-ayuob">{p.category}</div>
-        </>
+        <div className="d-flex align-items-center gap-2">
+          <ProjectThumb project={p} size={36} radius={10} />
+          <div className="min-w-0">
+            <a className="fw-semibold text-decoration-none d-block text-truncate" href={`/projects/${p.id}`}>{p.name}</a>
+            <div className="small text-muted-ayuob text-truncate">{p.category}</div>
+          </div>
+        </div>
       ),
     },
     {
@@ -183,7 +214,23 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
     {
       key: 'actions',
       header: '',
-      render: (p) => <a className="btn btn-sm btn-outline-secondary" href={`/projects/${p.id}`}><i className="bi bi-arrow-right" /></a>,
+      render: (p) => (
+        <div className="d-inline-flex align-items-center gap-1">
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-secondary"
+            title={p.project_image ? `Change photo for ${p.name}` : `Set photo for ${p.name}`}
+            aria-label={`Set photo for ${p.name}`}
+            disabled={uploadingProjectId === p.id}
+            onClick={() => triggerListImageUpload(p)}
+          >
+            <i className={`bi ${uploadingProjectId === p.id ? 'bi-arrow-repeat' : 'bi-camera'}`} />
+          </button>
+          <a className="btn btn-sm btn-outline-secondary" href={`/projects/${p.id}`} aria-label={`Open ${p.name}`}>
+            <i className="bi bi-arrow-right" />
+          </a>
+        </div>
+      ),
     },
   ];
 
@@ -191,6 +238,13 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
 
   return (
     <>
+      <input
+        ref={listFileRef}
+        type="file"
+        accept={PROJECT_IMAGE_ACCEPT}
+        className="d-none"
+        onChange={(e) => void handleListImagePick(e)}
+      />
       {/* 4 Pastel KPI Cards */}
       <div className="row g-3 mb-4">
         <div className="col-6 col-xl-3">
@@ -296,8 +350,13 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
                   </div>
                   {visible.filter((p) => p.status === s).map((p) => (
                     <div key={p.id} className="task-card" draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', p.id)}>
-                      <a className="small fw-semibold text-decoration-none" href={`/projects/${p.id}`}>{p.name}</a>
-                      <div className="small text-muted-ayuob">{p.category} · {Number(p.progress).toFixed(0)}%</div>
+                      <div className="d-flex align-items-center gap-2">
+                        <ProjectThumb project={p} size={30} radius={8} />
+                        <div className="min-w-0">
+                          <a className="small fw-semibold text-decoration-none d-block text-truncate" href={`/projects/${p.id}`}>{p.name}</a>
+                          <div className="small text-muted-ayuob text-truncate">{p.category} · {Number(p.progress).toFixed(0)}%</div>
+                        </div>
+                      </div>
                       <div className="progress mt-2" style={{ height: 5 }}>
                         <div className="progress-bar" style={{ width: `${Number(p.progress) || 0}%` }} />
                       </div>

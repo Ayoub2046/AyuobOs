@@ -6,6 +6,7 @@ import EmptyState from '../../components/ui/EmptyState';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import ErrorBanner from '../../components/ui/ErrorBanner';
 import UserAvatar from '../../components/ui/UserAvatar';
+import ProjectThumb from '../../components/projects/ProjectThumb';
 import { MultiLineChart, DoughnutChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import type { ActivityLog, AppNotification, CalendarEvent, Goal, Project, Task } from '../../types';
@@ -471,7 +472,11 @@ function TechDashboard() {
                   return (
                     <div className="col-12 col-sm-6" key={p.id}>
                       <a href={`/projects/${p.id}`} className="mini-project text-decoration-none text-reset">
-                        <span className={`mini-project-icon ${visual.className}`}><i className={`bi ${visual.icon}`} /></span>
+                        {p.project_image ? (
+                          <ProjectThumb project={p} size={40} radius={12} fallbackIcon={visual.icon} />
+                        ) : (
+                          <span className={`mini-project-icon ${visual.className}`}><i className={`bi ${visual.icon}`} /></span>
+                        )}
                         <span className="flex-grow-1 min-w-0">
                           <span className="name d-block text-truncate">{p.name}</span>
                           <span className="cat d-block text-truncate">{p.category}</span>

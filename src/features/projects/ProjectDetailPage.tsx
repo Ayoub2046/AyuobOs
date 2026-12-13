@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
+import {
+  PROJECT_IMAGE_ACCEPT,
+  uploadAndSaveProjectImage,
+  useProjectImageUrl,
+} from '../../services/projectImage';
 import type { ActivityLog, Priority, Project, ProjectMilestone, ProjectStatus, Task } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
@@ -309,10 +314,14 @@ function ProjectDetailPageContent({ id }: { id: string }) {
   const [manualProgress, setManualProgress] = useState<number | ''>('');
   const [github, setGithub] = useState<Record<string, unknown> | null>(null);
   const [githubChecked, setGithubChecked] = useState(false);
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [localLogoPreview, setLocalLogoPreview] = useState<string | null>(null);
+  const logoFileRef = useRef<HTMLInputElement | null>(null);
 
   const toast = useToast();
   const p = project.data;
+  const resolvedLogoUrl = useProjectImageUrl(p?.project_image);
+  const logoUrl = localLogoPreview || resolvedLogoUrl;
 
   const meta = useMemo(() => parseProjectMeta(p), [p]);
   const teamMembers = meta.team;
@@ -331,29 +340,27 @@ function ProjectDetailPageContent({ id }: { id: string }) {
     }
   }, [p, estimatedBudget, meta.cleanNotes, notesDirty]);
 
-  // Resolve private signed URL for uploaded project logo
+  // Reset local preview when project changes
   useEffect(() => {
-    let active = true;
-    if (!p?.project_image) {
-      setLogoUrl(null);
-      return;
+    setLocalLogoPreview(null);
+  }, [p?.id, p?.project_image]);
+
+  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !p) return;
+    try {
+      setUploadingLogo(true);
+      const uploaded = await uploadAndSaveProjectImage(p.id, file);
+      setLocalLogoPreview(uploaded.previewUrl);
+      toast.success('Project profile image updated');
+      await project.reload();
+    } catch (err) {
+      toast.error('Could not upload image', err instanceof Error ? err.message : undefined);
+    } finally {
+      setUploadingLogo(false);
     }
-    if (/^(https?:\/\/|\/|data:)/i.test(p.project_image)) {
-      setLogoUrl(p.project_image);
-      return;
-    }
-    void api
-      .get<{ signedUrl: string }>('/api/projects/logo-url', { path: p.project_image })
-      .then((res) => {
-        if (active) setLogoUrl(res.signedUrl);
-      })
-      .catch(() => {
-        if (active) setLogoUrl(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [p?.project_image]);
+  }
 
   // Automatically fetch GitHub repo metadata when user visits Links & GitHub tab
   useEffect(() => {
@@ -713,8 +720,31 @@ function ProjectDetailPageContent({ id }: { id: string }) {
           {/* Hero Header Row */}
           <div className="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
             <div className="d-flex align-items-start gap-3 flex-grow-1" style={{ minWidth: 0 }}>
-              <div className="proj-detail-logo" aria-hidden="true">
-                {logoUrl ? <img src={logoUrl} alt={`${p.name} logo`} /> : <i className={`bi ${catVis.icon}`} />}
+              <div className="proj-detail-logo-wrap">
+                <input
+                  ref={logoFileRef}
+                  type="file"
+                  accept={PROJECT_IMAGE_ACCEPT}
+                  className="d-none"
+                  onChange={(e) => void handleLogoUpload(e)}
+                />
+                <button
+                  type="button"
+                  className={`proj-detail-logo proj-detail-logo-btn ${uploadingLogo ? 'is-uploading' : ''}`}
+                  disabled={uploadingLogo}
+                  onClick={() => logoFileRef.current?.click()}
+                  title="Click to upload or change project profile image"
+                  aria-label="Upload or change project profile image"
+                >
+                  {logoUrl ? <img src={logoUrl} alt={`${p.name} logo`} /> : <i className={`bi ${catVis.icon}`} />}
+                  <span className="proj-detail-logo-overlay">
+                    <i className={`bi ${uploadingLogo ? 'bi-arrow-repeat' : 'bi-camera-fill'}`} style={{ fontSize: '1.1rem' }} />
+                    <span>{uploadingLogo ? 'Saving…' : logoUrl ? 'Change' : 'Set Photo'}</span>
+                  </span>
+                </button>
+                <span className="proj-detail-logo-badge" aria-hidden="true">
+                  <i className="bi bi-camera-fill" />
+                </span>
               </div>
 
               <div style={{ minWidth: 0 }}>
