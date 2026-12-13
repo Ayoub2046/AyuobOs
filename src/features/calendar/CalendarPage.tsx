@@ -12,6 +12,7 @@ import PastelStatCard from '../../components/ui/PastelStatCard';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DoughnutChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
+import ImportButton from '../../components/import/ImportButton';
 import { z } from 'zod';
 
 type CalendarView = 'day' | 'week' | 'month' | 'agenda';
@@ -347,6 +348,7 @@ function CalendarPageContent() {
                 </button>
               ))}
             </div>
+            <ImportButton entity="calendar" label="Import" onImported={() => void reloadEvents()} />
             <a
               href="/calendar/new"
               className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none"

@@ -15,6 +15,7 @@ import {
   notificationsRouter, analyticsRouter, reportsRouter, searchRouter,
   githubRouter, activityRouter,
 } from './misc.routes.js';
+import { importRouter } from './import.routes.js';
 
 export const apiRouter = Router();
 
@@ -52,3 +53,4 @@ apiRouter.use('/achievements', achievementsRouter);
 apiRouter.use('/search', searchRouter);
 apiRouter.use('/github', githubRouter);
 apiRouter.use('/activity', activityRouter);
+apiRouter.use('/import', importRouter);

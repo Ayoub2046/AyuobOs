@@ -10,6 +10,7 @@ import EmptyState from '../../components/ui/EmptyState';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
+import ImportButton from '../../components/import/ImportButton';
 
 const achievementCategories = [
   'Completed Projects',
@@ -151,6 +152,7 @@ function AchievementsPageContent() {
           <button type="button" className="btn btn-outline-secondary btn-sm rounded-3 px-3 py-2 fw-semibold" onClick={() => void sync()} disabled={syncing}>
             <i className="bi bi-arrow-repeat me-1" />{syncing ? 'Syncing…' : 'Sync Records'}
           </button>
+          <ImportButton entity="achievements" label="Import" onImported={() => void all.reload()} />
           <a href="/achievements/new" className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none">
             <i className="bi bi-plus-lg" />Add Achievement
           </a>
@@ -455,6 +457,7 @@ function AchievementsPageContent() {
           query={{ source: 'manual', page_size: 200 }}
           icon="bi-trophy"
           createHref="/achievements/new"
+          importEntity="achievements"
           initial={{ earned_at: new Date().toISOString().slice(0, 16) }}
           onChanged={() => void all.reload()}
         />

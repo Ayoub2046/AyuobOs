@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import ImportButton from '../../components/import/ImportButton';
 import TasksPage, { type TaskView } from './TasksPage';
 
 const viewMeta: { key: TaskView; label: string; icon: string }[] = [
@@ -13,6 +14,7 @@ const viewMeta: { key: TaskView; label: string; icon: string }[] = [
 export default function TasksListPage() {
   const [view, setView] = useState<TaskView>('kanban');
   const [createOpen, setCreateOpen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   return (
     <ProtectedRoute>
@@ -50,6 +52,7 @@ export default function TasksListPage() {
                 </button>
               ))}
             </div>
+            <ImportButton entity="tasks" label="Import" onImported={() => setRefreshKey((k) => k + 1)} />
             <a
               href="/tasks/new"
               className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none"
@@ -61,6 +64,7 @@ export default function TasksListPage() {
         </div>
 
         <TasksPage
+          key={refreshKey}
           view={view}
           setView={setView}
           createOpen={createOpen}

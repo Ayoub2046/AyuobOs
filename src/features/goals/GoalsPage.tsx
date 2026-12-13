@@ -12,6 +12,7 @@ import PastelStatCard from '../../components/ui/PastelStatCard';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DoughnutChart, LineChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
+import ImportButton from '../../components/import/ImportButton';
 import { z } from 'zod';
 
 const categories: GoalCategory[] = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Annual', 'Five-Year Vision'];
@@ -333,6 +334,7 @@ function GoalsPageContent() {
                 </button>
               ))}
             </div>
+            <ImportButton entity="goals" label="Import" onImported={() => void goals.reload()} />
             <a
               href="/goals/new"
               className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none"

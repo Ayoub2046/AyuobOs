@@ -12,6 +12,7 @@ import EmptyState from '../../components/ui/EmptyState';
 import Modal from '../../components/ui/Modal';
 import { MultiLineChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
+import ImportButton from '../../components/import/ImportButton';
 import type { Course, LearningPath, LearningSession, Skill } from '../../types';
 import { resolveLearningTrack, TRACK_CONFIGS } from './learningTracks';
 
@@ -362,6 +363,13 @@ function LearningPageContent() {
                   </button>
                 ))}
               </div>
+              <ImportButton
+                entity="courses"
+                size="sm"
+                label="Import"
+                className="btn-light text-dark border-0 rounded-3 px-3 py-2"
+                onImported={reloadAll}
+              />
               <a
                 href="/learning/new"
                 className="btn btn-accent btn-sm rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none fw-bold"
@@ -867,6 +875,7 @@ function LearningPageContent() {
                 query={{ page_size: 100 }}
                 icon="bi-signpost-split-fill"
                 createHref="/learning/new"
+                importEntity="learning_paths"
                 onChanged={reloadAll}
               />
             )}
@@ -879,6 +888,7 @@ function LearningPageContent() {
                 query={{ page_size: 100 }}
                 icon="bi-mortarboard"
                 createHref="/learning/courses/new"
+                importEntity="courses"
                 onChanged={reloadAll}
               />
             )}
@@ -891,6 +901,7 @@ function LearningPageContent() {
                 query={{ page_size: 100, sort: 'session_date', dir: 'desc' }}
                 icon="bi-journal-text"
                 createHref="/learning/sessions/new"
+                importEntity="sessions"
                 initial={{ session_date: new Date().toISOString().slice(0, 10) }}
                 onChanged={reloadAll}
               />
@@ -904,6 +915,7 @@ function LearningPageContent() {
                 query={{ page_size: 100 }}
                 icon="bi-bar-chart-steps"
                 createHref="/learning/skills/new"
+                importEntity="skills"
                 onChanged={reloadAll}
               />
             )}

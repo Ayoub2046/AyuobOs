@@ -742,6 +742,7 @@ function BusinessPageContent() {
             query={{ category: 'Business', page_size: 100 }}
             icon="bi-briefcase"
             createHref="/business/projects/new"
+            importEntity="projects"
             initial={{ category: 'Business' }}
             onChanged={reloadAll}
           />
@@ -755,6 +756,7 @@ function BusinessPageContent() {
             query={{ page_size: 100 }}
             icon="bi-people"
             createHref="/business/clients/new"
+            importEntity="clients"
             onChanged={reloadAll}
           />
         )}
@@ -767,6 +769,7 @@ function BusinessPageContent() {
             query={{ category: 'Business', page_size: 100 }}
             icon="bi-check2-square"
             createHref="/tasks/new?category=Business"
+            importEntity="tasks"
             initial={{ category: 'Business' }}
             onChanged={reloadAll}
           />
@@ -812,6 +815,7 @@ function BusinessPageContent() {
               query={{ page_size: 200, sort: 'transaction_date', dir: 'desc' }}
               icon="bi-currency-exchange"
               createHref="/business/transactions/new"
+              importEntity="transactions"
               onChanged={reloadAll}
             />
           </>
@@ -826,6 +830,7 @@ function BusinessPageContent() {
             query={{ category: 'Business', page_size: 100 }}
             icon="bi-lightbulb"
             createHref="/notes/new?category=Business"
+            importEntity="notes"
             initial={{ category: 'Business' }}
             onChanged={reloadAll}
           />

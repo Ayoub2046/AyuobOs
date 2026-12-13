@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import ResourceManager, { type Field, type Column } from '../../components/ui/ResourceManager';
+import ImportButton from '../../components/import/ImportButton';
 import { useAuth } from '../../hooks/useAuth';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import PastelStatCard from '../../components/ui/PastelStatCard';
@@ -358,6 +359,13 @@ function ResearchPageContent() {
                     </button>
                   ))}
                 </div>
+                <ImportButton
+                  entity="research_projects"
+                  size="sm"
+                  label="Import"
+                  className="btn-light text-dark border-0 rounded-3 px-3 py-2"
+                  onImported={reloadAll}
+                />
                 <a
                   href="/research/new"
                   className="btn btn-accent btn-sm rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none fw-bold"
@@ -762,6 +770,7 @@ function ResearchPageContent() {
                 query={{ page_size: 100 }}
                 icon="bi-flask"
                 createHref="/research/new"
+                importEntity="research_projects"
                 onChanged={reloadAll}
               />
             )}
@@ -774,6 +783,7 @@ function ResearchPageContent() {
                 query={{ page_size: 100 }}
                 icon="bi-file-earmark-text"
                 createHref="/research/papers/new"
+                importEntity="papers"
                 onChanged={reloadAll}
               />
             )}

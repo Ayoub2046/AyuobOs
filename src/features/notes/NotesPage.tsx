@@ -14,6 +14,7 @@ import Modal from '../../components/ui/Modal';
 import UserAvatar from '../../components/ui/UserAvatar';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
+import ImportButton from '../../components/import/ImportButton';
 
 const categories: NoteCategory[] = ['Research', 'Academic', 'Technical', 'Business', 'Ideas', 'Meeting', 'Personal'];
 
@@ -371,6 +372,13 @@ function NotesPageContent() {
                 >
                   <i className="bi bi-plus-lg me-1" />New Note
                 </a>
+                <ImportButton
+                  entity="notes"
+                  size="sm"
+                  label="Import"
+                  className="rounded-pill px-3"
+                  onImported={() => void notes.reload()}
+                />
                 <select
                   className="form-select form-select-sm w-auto rounded-pill ms-auto"
                   aria-label="Sort notes"

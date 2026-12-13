@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import ImportButton from '../../components/import/ImportButton';
 import ProjectsPage from './ProjectsPage';
 
 type View = 'grid' | 'list' | 'kanban' | 'timeline';
@@ -14,6 +15,7 @@ const viewMeta: { key: View; label: string; icon: string }[] = [
 
 export default function ProjectsListPage() {
   const [view, setView] = useState<View>('grid');
+  const [refreshKey, setRefreshKey] = useState(0);
 
   return (
     <ProtectedRoute>
@@ -51,6 +53,7 @@ export default function ProjectsListPage() {
                 </button>
               ))}
             </div>
+            <ImportButton entity="projects" label="Import" onImported={() => setRefreshKey((k) => k + 1)} />
             <a className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1" href="/projects/new">
               <i className="bi bi-plus-lg" />
               <span>New Project</span>
@@ -58,7 +61,7 @@ export default function ProjectsListPage() {
           </div>
         </div>
 
-        <ProjectsPage view={view} setView={setView} />
+        <ProjectsPage key={refreshKey} view={view} setView={setView} />
       </AppShell>
     </ProtectedRoute>
   );

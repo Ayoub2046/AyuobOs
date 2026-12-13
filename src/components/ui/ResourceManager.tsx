@@ -8,6 +8,8 @@ import ErrorBanner from './ErrorBanner';
 import Modal from './Modal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useToast } from './Toast';
+import ImportButton from '../import/ImportButton';
+import type { ImportEntityKey } from '../../features/import/importSchemas';
 
 export interface Field {
   key: string;
@@ -39,6 +41,7 @@ interface Props<T> {
   icon?: string;
   createLabel?: string;
   createHref?: string;
+  importEntity?: ImportEntityKey;
   initial?: Record<string, unknown>;
   onChanged?: () => void;
   extra?: ReactNode;
@@ -51,7 +54,7 @@ function initialForm(fields: Field[], initial?: Record<string, unknown>): Record
 }
 
 /** Reusable CRUD UI: list, create, edit, delete, validation, confirmations. */
-export default function ResourceManager<T extends { id: string }>({ title, path, fields, columns, query, deps = [], emptyTitle = `No ${title.toLowerCase()}`, emptyMessage, icon = 'bi-list', createLabel, createHref, initial, onChanged, extra }: Props<T>) {
+export default function ResourceManager<T extends { id: string }>({ title, path, fields, columns, query, deps = [], emptyTitle = `No ${title.toLowerCase()}`, emptyMessage, icon = 'bi-list', createLabel, createHref, importEntity, initial, onChanged, extra }: Props<T>) {
   const list = useApiList<T>(path, query, deps);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -100,8 +103,16 @@ export default function ResourceManager<T extends { id: string }>({ title, path,
     <div className="card-ayuob">
       <div className="card-header d-flex justify-content-between align-items-center">
         <span>{title} <span className="small text-muted-ayuob fw-normal">· {list.total}</span></span>
-        <div className="d-flex gap-2">
+        <div className="d-flex flex-wrap gap-2">
           {extra}
+          {importEntity && (
+            <ImportButton
+              entity={importEntity}
+              size="sm"
+              label="Import"
+              onImported={() => { void list.reload(); onChanged?.(); }}
+            />
+          )}
           {createHref ? (
             <a href={createHref} className="btn btn-accent btn-sm text-decoration-none">
               <i className="bi bi-plus-lg me-1" />{createLabel ?? `New ${title.replace(/s$/, '').toLowerCase()}`}
