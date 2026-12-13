@@ -33,3 +33,23 @@ export function getAuthVerifier(): SupabaseClient {
   }
   return authVerifier;
 }
+
+let filesBucketReady = false;
+
+/** Ensures the private `ayuob-files` storage bucket exists before issuing signed URLs. */
+export async function ensureFilesBucket(): Promise<void> {
+  if (filesBucketReady) return;
+  const client = getAdmin();
+  const { data } = await client.storage.getBucket('ayuob-files');
+  if (data) {
+    filesBucketReady = true;
+    return;
+  }
+  const { error } = await client.storage.createBucket('ayuob-files', {
+    public: false,
+    fileSizeLimit: 10 * 1024 * 1024,
+  });
+  if (!error || /already exists/i.test(error.message)) {
+    filesBucketReady = true;
+  }
+}

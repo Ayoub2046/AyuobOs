@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
-import { getAdmin } from '../services/supabase.js';
+import { getAdmin, ensureFilesBucket } from '../services/supabase.js';
 import { isSupabaseConfigured } from '../config/env.js';
 import { ok, AppError } from '../utils/response.js';
 import { parse } from '../utils/validate.js';
@@ -145,10 +145,11 @@ export const loginConfigController = {
 
   /** Super Admin: create signed upload URL in Supabase Storage for a custom login background. */
   async uploadUrl(req: Request, res: Response) {
+    await ensureFilesBucket();
     const path = `${req.userId}/branding/login-bg-${randomUUID()}`;
     const { data, error } = await getAdmin().storage.from('ayuob-files').createSignedUploadUrl(path);
-    if (error) throw new AppError(error.message, 500, 'STORAGE_ERROR');
-    ok(res, { ...data, path });
+    if (error || !data) throw new AppError(error?.message || 'Could not create signed upload URL', 500, 'STORAGE_ERROR');
+    ok(res, { ...data, signedUrl: data.signedUrl, signedUploadUrl: data.signedUrl, token: data.token, path });
   },
 
   /** Super Admin: persist a custom login background (uploaded file path or external URL). */

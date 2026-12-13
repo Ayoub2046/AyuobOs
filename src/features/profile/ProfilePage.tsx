@@ -3,6 +3,7 @@ import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
+import { getSupabase } from '../../services/supabase';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import { useToast } from '../../components/ui/Toast';
 
@@ -33,6 +34,7 @@ function ProfilePageContent() {
   const { profile, refreshProfile } = useAuth();
   const [form, setForm] = useState<FormState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [avatarSrc, setAvatarSrc] = useState<string | null>(null);
   const toast = useToast();
@@ -87,22 +89,44 @@ function ProfilePageContent() {
 
   async function uploadAvatar(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) { toast.error('File too large', 'Maximum upload size is 5 MB'); return; }
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'].includes(file.type)) { toast.error('Unsupported file type'); return; }
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml', 'image/avif'].includes(file.type)) {
+      toast.error('Unsupported file type', 'Please select a JPG, PNG, WebP, AVIF, or SVG image.');
+      return;
+    }
     try {
-      const upload = await api.post<{ path: string; signedUploadUrl: string; token: string }>('/api/profile/avatar-url', {});
-      const response = await fetch(upload.signedUploadUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': file.type, ...(upload.token ? { 'x-upsert': 'false' } : {}) },
-        body: file,
-      });
-      if (!response.ok) throw new Error('Upload failed');
+      setUploading(true);
+      const upload = await api.post<{ path: string; signedUrl?: string; signedUploadUrl?: string; token?: string }>('/api/profile/avatar-url', {});
+      const supabase = getSupabase();
+
+      if (supabase && upload.token) {
+        const { error: uploadErr } = await supabase.storage
+          .from('ayuob-files')
+          .uploadToSignedUrl(upload.path, upload.token, file, { contentType: file.type });
+        if (uploadErr) throw uploadErr;
+      } else {
+        const targetUrl = upload.signedUrl || upload.signedUploadUrl;
+        if (!targetUrl) throw new Error('Server did not return a signed upload URL');
+        const response = await fetch(targetUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type },
+          body: file,
+        });
+        if (!response.ok) {
+          const detail = await response.text().catch(() => '');
+          throw new Error(detail || `Upload failed (${response.status})`);
+        }
+      }
+
       await api.patch('/api/profile/me', { avatar_url: upload.path });
       await refreshProfile();
       toast.success('Profile picture updated');
     } catch (err) {
       toast.error('Could not upload picture', err instanceof Error ? err.message : undefined);
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -151,9 +175,9 @@ function ProfilePageContent() {
                     style={{ width: 32, height: 32, background: '#97f827', color: '#08172b', border: '3px solid var(--ayuob-card)' }}
                     title="Change picture"
                   >
-                    <i className="bi bi-camera-fill" />
+                    <i className={`bi ${uploading ? 'bi-hourglass-split' : 'bi-camera-fill'}`} />
                   </label>
-                  <input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp,image/svg+xml" className="visually-hidden" onChange={(e) => void uploadAvatar(e)} />
+                  <input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp,image/svg+xml,image/avif" disabled={uploading} className="visually-hidden" onChange={(e) => void uploadAvatar(e)} />
                 </div>
 
                 <h5 className="fw-bold mb-1">{profile.full_name}</h5>
