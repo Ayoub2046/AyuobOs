@@ -17,6 +17,8 @@ import {
 } from './misc.routes.js';
 import { importRouter } from './import.routes.js';
 import { recycleBinRouter } from './recycleBin.routes.js';
+import { trackerRouter } from './tracker.routes.js';
+import { universityRouter } from './university.routes.js';
 
 export const apiRouter = Router();
 
@@ -56,3 +58,5 @@ apiRouter.use('/github', githubRouter);
 apiRouter.use('/activity', activityRouter);
 apiRouter.use('/import', importRouter);
 apiRouter.use('/recycle-bin', recycleBinRouter);
+apiRouter.use('/tracker', trackerRouter);
+apiRouter.use('/university', universityRouter);

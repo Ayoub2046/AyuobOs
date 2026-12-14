@@ -695,6 +695,14 @@ function ProjectDetailPageContent({ id }: { id: string }) {
         </nav>
 
         <div className="d-flex flex-wrap align-items-center gap-2">
+          <a
+            href={`/tracker?addProject=${id}`}
+            className="proj-action-pill text-decoration-none"
+            title="Track daily work on this project"
+          >
+            <i className="bi bi-calendar2-check-fill text-success" />
+            <span>Track Daily</span>
+          </a>
           <button
             type="button"
             className="proj-action-pill"

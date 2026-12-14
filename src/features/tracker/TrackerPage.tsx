@@ -1,0 +1,958 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import ProtectedRoute from '../../components/layout/ProtectedRoute';
+import AppShell from '../../components/layout/AppShell';
+import { useApiList } from '../../hooks/useApi';
+import { api } from '../../services/api';
+import type { Course, LearningPath, Project } from '../../types';
+import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
+import ErrorBanner from '../../components/ui/ErrorBanner';
+import Modal from '../../components/ui/Modal';
+import PastelStatCard from '../../components/ui/PastelStatCard';
+import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { useToast } from '../../components/ui/Toast';
+
+type TrackerItemType = 'project' | 'lesson' | 'habit';
+
+interface HabitTracker {
+  id: string;
+  title: string;
+  item_type: TrackerItemType;
+  project_id: string | null;
+  course_id: string | null;
+  learning_path_id: string | null;
+  color: string;
+  assigned_days: number[];
+  monthly_target: number;
+  active: boolean;
+}
+
+interface HabitTrackerLog {
+  id: string;
+  tracker_id: string;
+  log_date: string;
+  completed: boolean;
+}
+
+interface TrackerResponse {
+  trackers: HabitTracker[];
+  logs: HabitTrackerLog[];
+}
+
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const COLOR_PALETTE = ['#22c55e', '#2563eb', '#7c3aed', '#f59e0b', '#0ea5e9', '#ec4899'];
+
+function localIsoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getMonthKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function getDaysInMonth(year: number, monthIndex: number): Array<{ date: string; dayNum: number; dow: number }> {
+  const count = new Date(year, monthIndex + 1, 0).getDate();
+  return Array.from({ length: count }, (_, idx) => {
+    const dt = new Date(year, monthIndex, idx + 1);
+    return {
+      date: localIsoDate(dt),
+      dayNum: idx + 1,
+      dow: dt.getDay(),
+    };
+  });
+}
+
+function formatAssignedSummary(days: number[]): string {
+  if (days.length === 7) return 'Every day';
+  if (days.length === 5 && [1, 2, 3, 4, 5].every((d) => days.includes(d))) return 'Weekdays';
+  if (days.length === 2 && days.includes(0) && days.includes(6)) return 'Weekends';
+  return days.map((d) => DAY_LABELS[d]).join(', ');
+}
+
+function computeStreak(trackerId: string, checkedSet: Set<string>, referenceDate: string): number {
+  let streak = 0;
+  const cursor = new Date(`${referenceDate}T12:00:00`);
+  // If today isn't checked yet, check starting from yesterday so active streaks don't drop to 0 at 8 AM
+  if (!checkedSet.has(`${trackerId}:${localIsoDate(cursor)}`)) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  for (let i = 0; i < 62; i += 1) {
+    const key = `${trackerId}:${localIsoDate(cursor)}`;
+    if (!checkedSet.has(key)) break;
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+export default function TrackerPage() {
+  return (
+    <ProtectedRoute>
+      <TrackerPageContent />
+    </ProtectedRoute>
+  );
+}
+
+function TrackerPageContent() {
+  const toast = useToast();
+  const todayIso = useMemo(() => localIsoDate(new Date()), []);
+  const [cursor, setCursor] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const monthKey = useMemo(() => getMonthKey(cursor), [cursor]);
+  const monthDays = useMemo(() => getDaysInMonth(cursor.getFullYear(), cursor.getMonth()), [cursor]);
+
+  const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
+  const [typeFilter, setTypeFilter] = useState<'all' | TrackerItemType>('all');
+  const [search, setSearch] = useState('');
+
+  const [trackers, setTrackers] = useState<HabitTracker[]>([]);
+  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(() => new Set());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const projects = useApiList<Project>('/api/projects', { page_size: 200 });
+  const courses = useApiList<Course>('/api/learning/courses', { page_size: 200 });
+  const paths = useApiList<LearningPath>('/api/learning/paths', { page_size: 200 });
+
+  // Add / Edit modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formType, setFormType] = useState<TrackerItemType>('project');
+  const [formTitle, setFormTitle] = useState('');
+  const [formProjectId, setFormProjectId] = useState('');
+  const [formCourseId, setFormCourseId] = useState('');
+  const [formPathId, setFormPathId] = useState('');
+  const [formDays, setFormDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
+  const [formTarget, setFormTarget] = useState<number>(20);
+  const [formColor, setFormColor] = useState<string>(COLOR_PALETTE[0]);
+
+  const loadMonth = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await api.get<TrackerResponse>('/api/tracker', { month: monthKey });
+      setTrackers(data.trackers ?? []);
+      const nextSet = new Set<string>();
+      for (const log of data.logs ?? []) {
+        if (log.completed) nextSet.add(`${log.tracker_id}:${log.log_date}`);
+      }
+      setCheckedKeys(nextSet);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load habit tracker');
+    } finally {
+      setLoading(false);
+    }
+  }, [monthKey]);
+
+  useEffect(() => {
+    void loadMonth();
+  }, [loadMonth]);
+
+  // Support deep link /tracker?addProject=<id>
+  useEffect(() => {
+    if (typeof window === 'undefined' || !projects.items.length) return;
+    const params = new URLSearchParams(window.location.search);
+    const addProjectId = params.get('addProject');
+    if (addProjectId) {
+      const match = projects.items.find((p) => p.id === addProjectId);
+      if (match) {
+        setEditingId(null);
+        setFormType('project');
+        setFormProjectId(match.id);
+        setFormTitle(match.name);
+        setFormDays([1, 2, 3, 4, 5]);
+        setFormTarget(20);
+        setFormColor('#22c55e');
+        setModalOpen(true);
+        window.history.replaceState({}, '', '/tracker');
+      }
+    }
+  }, [projects.items]);
+
+  const visibleDays = useMemo(() => {
+    if (viewMode === 'month') return monthDays;
+    // Current 7-day week centered around today (if viewing current month) or first 7 days of viewed month
+    const todayIdx = monthDays.findIndex((d) => d.date === todayIso);
+    if (todayIdx >= 0) {
+      const dow = monthDays[todayIdx].dow;
+      const start = Math.max(0, todayIdx - dow);
+      return monthDays.slice(start, Math.min(monthDays.length, start + 7));
+    }
+    return monthDays.slice(0, 7);
+  }, [viewMode, monthDays, todayIso]);
+
+  const visibleTrackers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return trackers.filter((t) => {
+      if (typeFilter !== 'all' && t.item_type !== typeFilter) return false;
+      if (q && !t.title.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [trackers, typeFilter, search]);
+
+  const selection = useMultiSelect(useMemo(() => visibleTrackers.map((t) => t.id), [visibleTrackers]));
+
+  const summary = useMemo(() => {
+    const todayDow = new Date().getDay();
+    let scheduledToday = 0;
+    let doneToday = 0;
+    let totalChecks = 0;
+    let totalTarget = 0;
+    let bestStreak = 0;
+
+    for (const t of trackers) {
+      totalTarget += t.monthly_target;
+      if (t.assigned_days.includes(todayDow)) {
+        scheduledToday += 1;
+        if (checkedKeys.has(`${t.id}:${todayIso}`)) doneToday += 1;
+      }
+      for (const day of monthDays) {
+        if (checkedKeys.has(`${t.id}:${day.date}`)) totalChecks += 1;
+      }
+      const st = computeStreak(t.id, checkedKeys, todayIso);
+      if (st > bestStreak) bestStreak = st;
+    }
+
+    const monthlyPct = totalTarget > 0 ? Math.min(100, Math.round((totalChecks / totalTarget) * 100)) : 0;
+    return { scheduledToday, doneToday, totalChecks, totalTarget, monthlyPct, bestStreak };
+  }, [trackers, checkedKeys, monthDays, todayIso]);
+
+  function openNewModal(defaultType: TrackerItemType = 'project') {
+    setEditingId(null);
+    setFormType(defaultType);
+    setFormTitle('');
+    setFormProjectId('');
+    setFormCourseId('');
+    setFormPathId('');
+    setFormDays([0, 1, 2, 3, 4, 5, 6]);
+    setFormTarget(Math.min(monthDays.length, 20));
+    setFormColor(defaultType === 'lesson' ? '#2563eb' : defaultType === 'habit' ? '#7c3aed' : '#22c55e');
+    setModalOpen(true);
+  }
+
+  function openEditModal(t: HabitTracker) {
+    setEditingId(t.id);
+    setFormType(t.item_type);
+    setFormTitle(t.title);
+    setFormProjectId(t.project_id ?? '');
+    setFormCourseId(t.course_id ?? '');
+    setFormPathId(t.learning_path_id ?? '');
+    setFormDays(t.assigned_days);
+    setFormTarget(t.monthly_target);
+    setFormColor(t.color);
+    setModalOpen(true);
+  }
+
+  function toggleWeekday(day: number) {
+    setFormDays((prev) => {
+      const next = prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b);
+      const safe = next.length ? next : [day];
+      const scheduledInMonth = monthDays.filter((md) => safe.includes(md.dow)).length;
+      setFormTarget(Math.max(1, scheduledInMonth));
+      return safe;
+    });
+  }
+
+  function applyDayPreset(days: number[]) {
+    setFormDays(days);
+    const scheduledInMonth = monthDays.filter((md) => days.includes(md.dow)).length;
+    setFormTarget(Math.max(1, scheduledInMonth));
+  }
+
+  async function saveTracker(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanedTitle = formTitle.trim();
+    if (!cleanedTitle) {
+      toast.error('Title is required');
+      return;
+    }
+    try {
+      setBusy(true);
+      const payload = {
+        title: cleanedTitle,
+        item_type: formType,
+        project_id: formType === 'project' && formProjectId ? formProjectId : null,
+        course_id: formType === 'lesson' && formCourseId ? formCourseId : null,
+        learning_path_id: formType === 'lesson' && formPathId ? formPathId : null,
+        color: formColor,
+        assigned_days: formDays,
+        monthly_target: Math.min(31, Math.max(1, Number(formTarget) || 20)),
+      };
+      if (editingId) {
+        await api.patch(`/api/tracker/${editingId}`, payload);
+        toast.success('Tracker updated', cleanedTitle);
+      } else {
+        await api.post('/api/tracker', payload);
+        toast.success('Tracker added', cleanedTitle);
+      }
+      setModalOpen(false);
+      await loadMonth();
+    } catch (err) {
+      toast.error('Could not save tracker', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function quickAddActiveProjects() {
+    const existingProjectIds = new Set(trackers.map((t) => t.project_id).filter(Boolean));
+    const candidates = projects.items.filter(
+      (p) => !existingProjectIds.has(p.id) && !['Completed', 'Archived'].includes(p.status),
+    );
+    if (!candidates.length) {
+      toast.info('All active projects are already in your tracker!');
+      return;
+    }
+    try {
+      setBusy(true);
+      const weekdays = [1, 2, 3, 4, 5];
+      const target = Math.max(1, monthDays.filter((d) => weekdays.includes(d.dow)).length);
+      for (let i = 0; i < candidates.length; i += 1) {
+        const p = candidates[i];
+        await api.post('/api/tracker', {
+          title: p.name,
+          item_type: 'project',
+          project_id: p.id,
+          color: COLOR_PALETTE[i % COLOR_PALETTE.length],
+          assigned_days: weekdays,
+          monthly_target: target,
+        });
+      }
+      toast.success(`Added ${candidates.length} active project${candidates.length === 1 ? '' : 's'} to tracker`);
+      await loadMonth();
+    } catch (err) {
+      toast.error('Could not import projects', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleCell(trackerId: string, logDate: string) {
+    const key = `${trackerId}:${logDate}`;
+    const nextCompleted = !checkedKeys.has(key);
+
+    // Optimistic instant update like Google Sheets
+    setCheckedKeys((prev) => {
+      const next = new Set(prev);
+      if (nextCompleted) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+
+    try {
+      await api.post(`/api/tracker/${trackerId}/toggle`, { log_date: logDate, completed: nextCompleted });
+    } catch (err) {
+      // Revert on failure
+      setCheckedKeys((prev) => {
+        const next = new Set(prev);
+        if (nextCompleted) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+      toast.error('Could not save check-in', err instanceof Error ? err.message : undefined);
+    }
+  }
+
+  async function deleteSelectedTrackers() {
+    if (selection.count === 0) return;
+    try {
+      setBulkBusy(true);
+      const res = await api.post<{ deleted: number }>('/api/tracker/bulk-delete', { ids: selection.selectedIds });
+      selection.clear();
+      toast.success(`Removed ${res.deleted} tracker${res.deleted === 1 ? '' : 's'}`);
+      await loadMonth();
+    } catch (err) {
+      toast.error('Could not delete selected trackers', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  function shiftMonth(delta: number) {
+    setCursor((prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1));
+  }
+
+  const monthLabel = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const untrackedActiveProjectsCount = useMemo(() => {
+    const trackedIds = new Set(trackers.map((t) => t.project_id).filter(Boolean));
+    return projects.items.filter((p) => !trackedIds.has(p.id) && !['Completed', 'Archived'].includes(p.status)).length;
+  }, [projects.items, trackers]);
+
+  return (
+    <AppShell
+      title="Project & Lesson Tracker"
+      subtitle="Google Sheets–style daily checkbox tracker for projects, lessons, and habits."
+      breadcrumbs={['Work Tracker']}
+      hideHeader
+    >
+      {/* Breadcrumb */}
+      <nav aria-label="Breadcrumb" className="subpage-crumb">
+        <a href="/dashboard" aria-label="Dashboard"><i className="bi bi-house-door" /></a>
+        <i className="bi bi-chevron-right" style={{ fontSize: '0.65rem' }} />
+        <span className="fw-semibold text-reset">Project &amp; Lesson Tracker</span>
+      </nav>
+
+      {/* Top Header */}
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div className="d-flex align-items-center gap-3">
+          <span className="subpage-icon subpage-icon-green" aria-hidden="true">
+            <i className="bi bi-calendar2-check-fill" />
+          </span>
+          <div>
+            <h1 className="page-title fw-bold mb-0">Project &amp; Lesson Tracker</h1>
+            <p className="page-subtitle mb-0">
+              Assign weekdays or monthly goals and check off every day you work — just like a habit spreadsheet.
+            </p>
+          </div>
+        </div>
+
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <div className="view-switcher" role="group" aria-label="Tracker view">
+            <button
+              type="button"
+              className={`view-switcher-btn ${viewMode === 'month' ? 'active' : ''}`}
+              onClick={() => setViewMode('month')}
+            >
+              <i className="bi bi-grid-3x3-gap-fill" />
+              <span>Month Sheet</span>
+            </button>
+            <button
+              type="button"
+              className={`view-switcher-btn ${viewMode === 'week' ? 'active' : ''}`}
+              onClick={() => setViewMode('week')}
+            >
+              <i className="bi bi-calendar-week" />
+              <span>Week</span>
+            </button>
+          </div>
+
+          {untrackedActiveProjectsCount > 0 && (
+            <button
+              type="button"
+              className="proj-action-pill"
+              disabled={busy}
+              onClick={() => void quickAddActiveProjects()}
+            >
+              <i className="bi bi-folder-plus text-primary" />
+              <span>Sync Projects ({untrackedActiveProjectsCount})</span>
+            </button>
+          )}
+
+          <button type="button" className="proj-lime-btn" onClick={() => openNewModal('project')}>
+            <i className="bi bi-plus-lg" />
+            <span>Add Tracker</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 4 Pastel KPI Cards */}
+      <div className="row g-3 mb-4">
+        <div className="col-6 col-xl-3">
+          <PastelStatCard
+            variant="blue"
+            icon="bi-table"
+            value={loading ? '…' : trackers.length}
+            label="Tracked Items"
+            badge={`${trackers.filter((t) => t.item_type === 'project').length} proj · ${trackers.filter((t) => t.item_type === 'lesson').length} lessons`}
+          />
+        </div>
+        <div className="col-6 col-xl-3">
+          <PastelStatCard
+            variant="green"
+            icon="bi-check2-square"
+            value={loading ? '…' : `${summary.doneToday}/${summary.scheduledToday}`}
+            label="Today's Check-ins"
+            badge={summary.scheduledToday > 0 && summary.doneToday >= summary.scheduledToday ? 'All done!' : 'Today'}
+          />
+        </div>
+        <div className="col-6 col-xl-3">
+          <PastelStatCard
+            variant="purple"
+            icon="bi-graph-up-arrow"
+            value={loading ? '…' : `${summary.monthlyPct}%`}
+            label="Monthly Goal Rate"
+            badge={`${summary.totalChecks} checks`}
+          />
+        </div>
+        <div className="col-6 col-xl-3">
+          <PastelStatCard
+            variant="amber"
+            icon="bi-fire"
+            value={loading ? '…' : `${summary.bestStreak}d`}
+            label="Best Active Streak"
+            badge="Consistency"
+          />
+        </div>
+      </div>
+
+      <ErrorBanner error={error} onRetry={() => void loadMonth()} />
+
+      {/* Toolbar: Month Switcher + Type Filters + Search */}
+      <div className="dash-card mb-3">
+        <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+          <div className="d-flex align-items-center gap-2">
+            <button type="button" className="btn btn-sm btn-outline-secondary rounded-3" onClick={() => shiftMonth(-1)} aria-label="Previous month">
+              <i className="bi bi-chevron-left" />
+            </button>
+            <strong className="px-2" style={{ minWidth: 145, textAlign: 'center' }}>{monthLabel}</strong>
+            <button type="button" className="btn btn-sm btn-outline-secondary rounded-3" onClick={() => shiftMonth(1)} aria-label="Next month">
+              <i className="bi bi-chevron-right" />
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary rounded-pill px-3 ms-1"
+              onClick={() => {
+                const now = new Date();
+                setCursor(new Date(now.getFullYear(), now.getMonth(), 1));
+              }}
+            >
+              This Month
+            </button>
+          </div>
+
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            {([
+              { key: 'all', label: 'All' },
+              { key: 'project', label: 'Projects' },
+              { key: 'lesson', label: 'Lessons' },
+              { key: 'habit', label: 'Habits' },
+            ] as const).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                className={`filter-chip ${typeFilter === tab.key ? 'active' : ''}`}
+                onClick={() => setTypeFilter(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+
+            <div className="input-group input-group-sm" style={{ width: 200 }}>
+              <span className="input-group-text bg-transparent border-end-0 text-muted-ayuob">
+                <i className="bi bi-search" />
+              </span>
+              <input
+                type="search"
+                className="form-control border-start-0"
+                placeholder="Search rows…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {!loading && visibleTrackers.length > 0 && (
+          <BulkSelectBar
+            totalVisible={visibleTrackers.length}
+            selection={selection}
+            itemLabel="trackers"
+            busy={bulkBusy}
+            archivesToRecycleBin={false}
+            onDeleteSelected={deleteSelectedTrackers}
+            className="mb-3"
+          />
+        )}
+
+        {loading ? (
+          <LoadingSkeleton rows={6} />
+        ) : visibleTrackers.length === 0 ? (
+          <div className="proj-empty-panel py-5">
+            <div className="mb-2" style={{ color: '#16a34a', fontSize: '2.2rem' }}>
+              <i className="bi bi-calendar2-check" />
+            </div>
+            <h5 className="fw-bold mb-1">
+              {trackers.length === 0 ? 'Start tracking your daily projects & lessons' : 'No matching trackers'}
+            </h5>
+            <p className="text-muted-ayuob small mx-auto mb-3" style={{ maxWidth: 460 }}>
+              Add your active projects, university courses, or daily study lessons, assign target days of the week or monthly goals, and check off every day you work.
+            </p>
+            <div className="d-flex flex-wrap justify-content-center gap-2">
+              {untrackedActiveProjectsCount > 0 && (
+                <button type="button" className="proj-action-pill" disabled={busy} onClick={() => void quickAddActiveProjects()}>
+                  <i className="bi bi-folder-plus text-primary" />
+                  <span>Import Active Projects ({untrackedActiveProjectsCount})</span>
+                </button>
+              )}
+              <button type="button" className="proj-lime-btn" onClick={() => openNewModal('project')}>
+                <i className="bi bi-plus-lg" />
+                <span>Add Project Tracker</span>
+              </button>
+              <button type="button" className="proj-soft-lime-btn" onClick={() => openNewModal('lesson')}>
+                <i className="bi bi-book" />
+                <span>Add Lesson Tracker</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="habit-sheet-wrap">
+            <table className="habit-sheet-table">
+              <thead>
+                <tr>
+                  <th className="habit-sticky-left">
+                    <div className="d-flex align-items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="form-check-input m-0"
+                        checked={selection.allSelected}
+                        onChange={selection.toggleAll}
+                        aria-label="Select all trackers"
+                      />
+                      <span>Project / Lesson</span>
+                    </div>
+                  </th>
+                  {visibleDays.map((d) => {
+                    const isToday = d.date === todayIso;
+                    return (
+                      <th key={d.date} className={`habit-day-th ${isToday ? 'is-today' : ''}`}>
+                        <div className="habit-dow">{DAY_SHORT[d.dow]}</div>
+                        <div className="habit-dnum">{d.dayNum}</div>
+                      </th>
+                    );
+                  })}
+                  <th className="habit-sticky-right text-center">Progress</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleTrackers.map((t) => {
+                  const doneCount = monthDays.reduce((acc, d) => acc + (checkedKeys.has(`${t.id}:${d.date}`) ? 1 : 0), 0);
+                  const pct = Math.min(100, Math.round((doneCount / Math.max(1, t.monthly_target)) * 100));
+                  const streak = computeStreak(t.id, checkedKeys, todayIso);
+                  const href = t.project_id ? `/projects/${t.project_id}` : t.item_type === 'lesson' ? '/learning' : null;
+                  const typeBadge =
+                    t.item_type === 'project'
+                      ? { label: 'Project', bg: '#dbeafe', color: '#1d4ed8' }
+                      : t.item_type === 'lesson'
+                        ? { label: 'Lesson', bg: '#ede9fe', color: '#6d28d9' }
+                        : { label: 'Habit', bg: '#dcfce7', color: '#15803d' };
+
+                  return (
+                    <tr key={t.id} className={selection.isSelected(t.id) ? 'is-row-selected' : undefined}>
+                      <td className="habit-sticky-left">
+                        <div className="d-flex align-items-center gap-2">
+                          <input
+                            type="checkbox"
+                            className="form-check-input m-0 flex-shrink-0"
+                            checked={selection.isSelected(t.id)}
+                            onChange={() => selection.toggle(t.id)}
+                            aria-label={`Select ${t.title}`}
+                          />
+                          <span className="habit-color-dot" style={{ background: t.color }} />
+                          <div className="flex-grow-1 min-w-0">
+                            <div className="d-flex align-items-center gap-1">
+                              {href ? (
+                                <a href={href} className="fw-bold small text-decoration-none text-reset text-truncate">
+                                  {t.title}
+                                </a>
+                              ) : (
+                                <span className="fw-bold small text-truncate">{t.title}</span>
+                              )}
+                            </div>
+                            <div className="d-flex align-items-center gap-1 mt-1">
+                              <span
+                                className="badge rounded-pill"
+                                style={{ background: typeBadge.bg, color: typeBadge.color, fontSize: '0.6rem', padding: '2px 6px' }}
+                              >
+                                {typeBadge.label}
+                              </span>
+                              <span className="text-muted-ayuob text-truncate" style={{ fontSize: '0.65rem' }}>
+                                {formatAssignedSummary(t.assigned_days)}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="d-inline-flex align-items-center gap-1 flex-shrink-0">
+                            <button
+                              type="button"
+                              className="btn btn-sm p-1 border-0 text-muted-ayuob"
+                              title="Edit tracker schedule"
+                              aria-label={`Edit ${t.title}`}
+                              onClick={() => openEditModal(t)}
+                            >
+                              <i className="bi bi-pencil" style={{ fontSize: '0.74rem' }} />
+                            </button>
+                            <ConfirmDialog
+                              title="Remove tracker?"
+                              message={`Remove "${t.title}" and its daily check-ins from this tracker? (Your underlying project/course will NOT be deleted.)`}
+                              danger
+                              confirmLabel="Remove"
+                              onConfirm={async () => {
+                                await api.del(`/api/tracker/${t.id}`);
+                                await loadMonth();
+                                toast.success('Tracker removed');
+                              }}
+                              trigger={(open) => (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm p-1 border-0 text-danger"
+                                  title="Remove tracker"
+                                  aria-label={`Remove ${t.title}`}
+                                  onClick={open}
+                                >
+                                  <i className="bi bi-trash3" style={{ fontSize: '0.74rem' }} />
+                                </button>
+                              )}
+                            />
+                          </div>
+                        </div>
+                      </td>
+
+                      {visibleDays.map((d) => {
+                        const checked = checkedKeys.has(`${t.id}:${d.date}`);
+                        const isScheduled = t.assigned_days.includes(d.dow);
+                        const isToday = d.date === todayIso;
+                        return (
+                          <td key={d.date} className={`habit-day-td ${isToday ? 'is-today' : ''}`}>
+                            <button
+                              type="button"
+                              className={`habit-cell-btn ${checked ? 'is-checked' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
+                              style={checked ? { background: t.color, borderColor: t.color } : undefined}
+                              aria-pressed={checked}
+                              aria-label={`${t.title} on ${d.date}: ${checked ? 'completed' : 'not completed'}`}
+                              title={`${t.title} · ${d.date}${isScheduled ? '' : ' (Bonus day)'}`}
+                              onClick={() => void toggleCell(t.id, d.date)}
+                            >
+                              {checked && <i className="bi bi-check-lg" />}
+                            </button>
+                          </td>
+                        );
+                      })}
+
+                      <td className="habit-sticky-right">
+                        <div className="d-flex align-items-center justify-content-between gap-2 small mb-1" style={{ fontSize: '0.72rem' }}>
+                          <span className="fw-bold">{doneCount}/{t.monthly_target}</span>
+                          <span className="text-muted-ayuob fw-semibold">{pct}%</span>
+                          {streak > 0 && (
+                            <span style={{ color: '#ea580c', fontWeight: 700 }} title={`${streak}-day streak`}>
+                              <i className="bi bi-fire" />{streak}
+                            </span>
+                          )}
+                        </div>
+                        <div className="progress" style={{ height: 6 }}>
+                          <div className="progress-bar" style={{ width: `${pct}%`, background: t.color }} />
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="habit-summary-row">
+                  <td className="habit-sticky-left fw-bold small">
+                    <i className="bi bi-bar-chart-fill text-success me-2" />
+                    Daily Total
+                  </td>
+                  {visibleDays.map((d) => {
+                    const count = visibleTrackers.reduce((acc, t) => acc + (checkedKeys.has(`${t.id}:${d.date}`) ? 1 : 0), 0);
+                    const pct = visibleTrackers.length ? Math.round((count / visibleTrackers.length) * 100) : 0;
+                    return (
+                      <td key={d.date} className={`habit-day-td ${d.date === todayIso ? 'is-today' : ''}`}>
+                        <div className="habit-day-bar-wrap" title={`${count}/${visibleTrackers.length} (${pct}%)`}>
+                          <div className="habit-day-bar-fill" style={{ height: `${pct}%` }} />
+                        </div>
+                        <div style={{ fontSize: '0.64rem', fontWeight: 700 }}>{count}</div>
+                      </td>
+                    );
+                  })}
+                  <td className="habit-sticky-right text-center fw-bold small" style={{ color: '#16a34a' }}>
+                    {summary.monthlyPct}% goal
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Add / Edit Tracker Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editingId ? 'Edit Tracker Schedule' : 'Add Project / Lesson Tracker'}
+        size="lg"
+      >
+        <form onSubmit={saveTracker}>
+          <div className="mb-3">
+            <label className="form-label small fw-bold">What do you want to track daily?</label>
+            <div className="d-flex flex-wrap gap-2">
+              {([
+                { key: 'project', label: 'Project', icon: 'bi-folder-fill' },
+                { key: 'lesson', label: 'Lesson / Course', icon: 'bi-mortarboard-fill' },
+                { key: 'habit', label: 'Custom Habit', icon: 'bi-stars' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className={`filter-chip ${formType === opt.key ? 'active' : ''}`}
+                  onClick={() => setFormType(opt.key)}
+                >
+                  <i className={`bi ${opt.icon} me-1`} />
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {formType === 'project' && projects.items.length > 0 && (
+            <div className="mb-3">
+              <label className="form-label small fw-semibold" htmlFor="tr-proj">Link to an Existing Project (optional)</label>
+              <select
+                id="tr-proj"
+                className="form-select"
+                value={formProjectId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setFormProjectId(id);
+                  const found = projects.items.find((p) => p.id === id);
+                  if (found) setFormTitle(found.name);
+                }}
+              >
+                <option value="">— Pick a project or type custom name below —</option>
+                {projects.items.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} ({p.status})</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {formType === 'lesson' && (courses.items.length > 0 || paths.items.length > 0) && (
+            <div className="row g-2 mb-3">
+              {courses.items.length > 0 && (
+                <div className="col-md-6">
+                  <label className="form-label small fw-semibold" htmlFor="tr-course">Link to Course (optional)</label>
+                  <select
+                    id="tr-course"
+                    className="form-select"
+                    value={formCourseId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setFormCourseId(id);
+                      const found = courses.items.find((c) => c.id === id);
+                      if (found) setFormTitle(found.title);
+                    }}
+                  >
+                    <option value="">— Select course —</option>
+                    {courses.items.map((c) => (
+                      <option key={c.id} value={c.id}>{c.title}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {paths.items.length > 0 && (
+                <div className="col-md-6">
+                  <label className="form-label small fw-semibold" htmlFor="tr-path">Or Learning Path (optional)</label>
+                  <select
+                    id="tr-path"
+                    className="form-select"
+                    value={formPathId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setFormPathId(id);
+                      const found = paths.items.find((lp) => lp.id === id);
+                      if (found && !formTitle) setFormTitle(found.title);
+                    }}
+                  >
+                    <option value="">— Select learning path —</option>
+                    {paths.items.map((lp) => (
+                      <option key={lp.id} value={lp.id}>{lp.title}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="mb-3">
+            <label className="form-label small fw-semibold" htmlFor="tr-title">Tracker Name *</label>
+            <input
+              id="tr-title"
+              className="form-control"
+              placeholder={formType === 'project' ? 'e.g. Build E-MADAARIS Backend' : formType === 'lesson' ? 'e.g. Machine Learning Lecture & Lab' : 'e.g. 1 Hour Deep Coding'}
+              value={formTitle}
+              onChange={(e) => setFormTitle(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="mb-3">
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <label className="form-label small fw-semibold mb-0">Assigned Days of the Week</label>
+              <div className="d-flex gap-1">
+                <button type="button" className="btn btn-sm btn-outline-secondary py-0 px-2" style={{ fontSize: '0.7rem' }} onClick={() => applyDayPreset([0, 1, 2, 3, 4, 5, 6])}>Every day</button>
+                <button type="button" className="btn btn-sm btn-outline-secondary py-0 px-2" style={{ fontSize: '0.7rem' }} onClick={() => applyDayPreset([1, 2, 3, 4, 5])}>Weekdays</button>
+                <button type="button" className="btn btn-sm btn-outline-secondary py-0 px-2" style={{ fontSize: '0.7rem' }} onClick={() => applyDayPreset([1, 3, 5])}>Mon/Wed/Fri</button>
+              </div>
+            </div>
+            <div className="d-flex flex-wrap gap-2">
+              {DAY_LABELS.map((label, idx) => {
+                const active = formDays.includes(idx);
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`filter-chip ${active ? 'active' : ''}`}
+                    style={{ minWidth: 54 }}
+                    onClick={() => toggleWeekday(idx)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="row g-3 mb-3">
+            <div className="col-md-6">
+              <label className="form-label small fw-semibold" htmlFor="tr-target">Monthly Goal (days / month)</label>
+              <input
+                id="tr-target"
+                type="number"
+                min={1}
+                max={31}
+                className="form-control"
+                value={formTarget}
+                onChange={(e) => setFormTarget(Number(e.target.value))}
+              />
+              <div className="form-text">How many days this month you aim to check off.</div>
+            </div>
+            <div className="col-md-6">
+              <label className="form-label small fw-semibold">Checkbox Color</label>
+              <div className="d-flex align-items-center gap-2 mt-1">
+                {COLOR_PALETTE.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Select color ${hex}`}
+                    onClick={() => setFormColor(hex)}
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: '50%',
+                      background: hex,
+                      border: formColor === hex ? '3px solid var(--ayuob-text)' : '2px solid transparent',
+                      cursor: 'pointer',
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="d-flex justify-content-end gap-2 mt-4">
+            <button type="button" className="btn btn-outline-secondary rounded-pill px-3" onClick={() => setModalOpen(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="proj-lime-btn" disabled={busy}>
+              <i className="bi bi-check-lg" />
+              <span>{busy ? 'Saving…' : editingId ? 'Save Changes' : 'Create Tracker'}</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </AppShell>
+  );
+}

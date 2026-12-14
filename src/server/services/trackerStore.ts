@@ -1,0 +1,372 @@
+import { randomUUID } from 'node:crypto';
+import { getAdmin } from './supabase.js';
+import { AppError, notFound } from '../utils/response.js';
+
+export type TrackerItemType = 'project' | 'lesson' | 'habit';
+
+export interface HabitTrackerRecord {
+  id: string;
+  user_id: string;
+  title: string;
+  item_type: TrackerItemType;
+  project_id: string | null;
+  course_id: string | null;
+  learning_path_id: string | null;
+  color: string;
+  /** 0 = Sun, 1 = Mon ... 6 = Sat */
+  assigned_days: number[];
+  monthly_target: number;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HabitTrackerLogRecord {
+  id: string;
+  user_id: string;
+  tracker_id: string;
+  log_date: string; // YYYY-MM-DD
+  completed: boolean;
+  notes: string | null;
+  created_at: string;
+}
+
+const FALLBACK_TRACKER_ACTION = 'ayuob_tracker_item';
+const FALLBACK_LOG_ACTION = 'ayuob_tracker_log';
+
+let dedicatedTablesReady: boolean | null = null;
+
+function isMissingTable(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const msg = String(error.message ?? '').toLowerCase();
+  return (
+    error.code === '42P01' ||
+    error.code === 'PGRST205' ||
+    (msg.includes('habit_tracker') && (msg.includes('does not exist') || msg.includes('schema cache') || msg.includes('could not find')))
+  );
+}
+
+async function hasDedicatedTables(): Promise<boolean> {
+  if (dedicatedTablesReady !== null) return dedicatedTablesReady;
+  const { error } = await getAdmin().from('habit_trackers').select('id').limit(1);
+  if (!error) {
+    dedicatedTablesReady = true;
+    return true;
+  }
+  if (isMissingTable(error)) {
+    dedicatedTablesReady = false;
+    return false;
+  }
+  return false;
+}
+
+function normalizeTracker(row: Record<string, unknown>, idOverride?: string, createdAtOverride?: string): HabitTrackerRecord {
+  const rawDays = Array.isArray(row.assigned_days)
+    ? (row.assigned_days as unknown[]).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
+    : [0, 1, 2, 3, 4, 5, 6];
+  return {
+    id: idOverride ?? String(row.id),
+    user_id: String(row.user_id),
+    title: String(row.title ?? 'Untitled tracker'),
+    item_type: (['project', 'lesson', 'habit'].includes(String(row.item_type)) ? String(row.item_type) : 'project') as TrackerItemType,
+    project_id: typeof row.project_id === 'string' && row.project_id ? row.project_id : null,
+    course_id: typeof row.course_id === 'string' && row.course_id ? row.course_id : null,
+    learning_path_id: typeof row.learning_path_id === 'string' && row.learning_path_id ? row.learning_path_id : null,
+    color: typeof row.color === 'string' && row.color ? row.color : '#22c55e',
+    assigned_days: rawDays.length ? [...new Set(rawDays)].sort((a, b) => a - b) : [0, 1, 2, 3, 4, 5, 6],
+    monthly_target: Math.min(31, Math.max(1, Number(row.monthly_target) || 20)),
+    active: row.active !== false,
+    created_at: createdAtOverride ?? String(row.created_at ?? new Date().toISOString()),
+    updated_at: String(row.updated_at ?? createdAtOverride ?? new Date().toISOString()),
+  };
+}
+
+export async function listTrackersAndLogs(
+  userId: string,
+  month?: string, // YYYY-MM
+): Promise<{ trackers: HabitTrackerRecord[]; logs: HabitTrackerLogRecord[] }> {
+  const db = getAdmin();
+  const targetMonth = month && /^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7);
+  const startDate = `${targetMonth}-01`;
+  const [y, m] = targetMonth.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const endDate = `${targetMonth}-${String(lastDay).padStart(2, '0')}`;
+
+  if (await hasDedicatedTables()) {
+    const [tRes, lRes] = await Promise.all([
+      db.from('habit_trackers').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
+      db
+        .from('habit_tracker_logs')
+        .select('*')
+        .eq('user_id', userId)
+        .gte('log_date', startDate)
+        .lte('log_date', endDate),
+    ]);
+    if (tRes.error) throw new AppError(tRes.error.message, 500, 'DATABASE_ERROR');
+    if (lRes.error) throw new AppError(lRes.error.message, 500, 'DATABASE_ERROR');
+    return {
+      trackers: (tRes.data ?? []).map((r) => normalizeTracker(r as Record<string, unknown>)),
+      logs: (lRes.data ?? []) as HabitTrackerLogRecord[],
+    };
+  }
+
+  // Zero-migration Supabase Postgres storage in activity_logs
+  const [tFb, lFb] = await Promise.all([
+    db
+      .from('activity_logs')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('action', FALLBACK_TRACKER_ACTION)
+      .order('created_at', { ascending: true }),
+    db
+      .from('activity_logs')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('action', FALLBACK_LOG_ACTION)
+      .order('created_at', { ascending: true }),
+  ]);
+  if (tFb.error) throw new AppError(tFb.error.message, 500, 'DATABASE_ERROR');
+  if (lFb.error) throw new AppError(lFb.error.message, 500, 'DATABASE_ERROR');
+
+  const trackers = (tFb.data ?? []).map((row) => {
+    const md = (row.metadata as Record<string, unknown>) ?? {};
+    return normalizeTracker({ ...md, user_id: row.user_id }, String(row.id), String(row.created_at));
+  });
+
+  const logs: HabitTrackerLogRecord[] = [];
+  for (const row of lFb.data ?? []) {
+    const md = (row.metadata as Record<string, unknown>) ?? {};
+    const logDate = String(md.log_date ?? '');
+    if (!logDate || logDate < startDate || logDate > endDate) continue;
+    logs.push({
+      id: String(row.id),
+      user_id: String(row.user_id),
+      tracker_id: String(row.entity_id ?? md.tracker_id ?? ''),
+      log_date: logDate,
+      completed: md.completed !== false,
+      notes: typeof md.notes === 'string' ? md.notes : null,
+      created_at: String(row.created_at),
+    });
+  }
+
+  return { trackers, logs };
+}
+
+export async function createTracker(
+  userId: string,
+  input: {
+    title: string;
+    item_type: TrackerItemType;
+    project_id?: string | null;
+    course_id?: string | null;
+    learning_path_id?: string | null;
+    color?: string;
+    assigned_days?: number[];
+    monthly_target?: number;
+  },
+): Promise<HabitTrackerRecord> {
+  const db = getAdmin();
+  const payload = {
+    user_id: userId,
+    title: input.title.trim(),
+    item_type: input.item_type,
+    project_id: input.project_id || null,
+    course_id: input.course_id || null,
+    learning_path_id: input.learning_path_id || null,
+    color: input.color || '#22c55e',
+    assigned_days: input.assigned_days?.length ? [...new Set(input.assigned_days)].sort((a, b) => a - b) : [0, 1, 2, 3, 4, 5, 6],
+    monthly_target: Math.min(31, Math.max(1, input.monthly_target ?? 20)),
+    active: true,
+  };
+
+  if (await hasDedicatedTables()) {
+    const { data, error } = await db.from('habit_trackers').insert(payload).select('*').single();
+    if (error) throw new AppError(error.message, 400, 'DATABASE_ERROR');
+    return normalizeTracker(data as Record<string, unknown>);
+  }
+
+  const now = new Date().toISOString();
+  const entityId = randomUUID();
+  const { data, error } = await db
+    .from('activity_logs')
+    .insert({
+      user_id: userId,
+      action: FALLBACK_TRACKER_ACTION,
+      entity_type: payload.item_type,
+      entity_id: entityId,
+      metadata: { ...payload, updated_at: now },
+    })
+    .select('*')
+    .single();
+  if (error || !data) throw new AppError(error?.message || 'Could not create tracker', 400, 'DATABASE_ERROR');
+  return normalizeTracker({ ...(data.metadata as Record<string, unknown>), user_id: userId }, String(data.id), String(data.created_at));
+}
+
+export async function updateTracker(
+  id: string,
+  userId: string,
+  patch: Partial<{
+    title: string;
+    item_type: TrackerItemType;
+    project_id: string | null;
+    course_id: string | null;
+    learning_path_id: string | null;
+    color: string;
+    assigned_days: number[];
+    monthly_target: number;
+    active: boolean;
+  }>,
+): Promise<HabitTrackerRecord> {
+  const db = getAdmin();
+  if (await hasDedicatedTables()) {
+    const { data, error } = await db
+      .from('habit_trackers')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select('*')
+      .maybeSingle();
+    if (error) throw new AppError(error.message, 400, 'DATABASE_ERROR');
+    if (!data) notFound('Tracker not found');
+    return normalizeTracker(data as Record<string, unknown>);
+  }
+
+  const { data: existing, error: getErr } = await db
+    .from('activity_logs')
+    .select('*')
+    .eq('id', id)
+    .eq('user_id', userId)
+    .eq('action', FALLBACK_TRACKER_ACTION)
+    .maybeSingle();
+  if (getErr) throw new AppError(getErr.message, 500, 'DATABASE_ERROR');
+  if (!existing) notFound('Tracker not found');
+
+  const merged = {
+    ...((existing.metadata as Record<string, unknown>) ?? {}),
+    ...patch,
+    updated_at: new Date().toISOString(),
+  };
+  const { data, error } = await db
+    .from('activity_logs')
+    .update({ metadata: merged })
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select('*')
+    .single();
+  if (error || !data) throw new AppError(error?.message || 'Could not update tracker', 400, 'DATABASE_ERROR');
+  return normalizeTracker({ ...(data.metadata as Record<string, unknown>), user_id: userId }, String(data.id), String(data.created_at));
+}
+
+export async function deleteTracker(id: string, userId: string): Promise<void> {
+  const db = getAdmin();
+  if (await hasDedicatedTables()) {
+    const { data, error } = await db
+      .from('habit_trackers')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select('id')
+      .maybeSingle();
+    if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
+    if (!data) notFound('Tracker not found');
+    return;
+  }
+
+  // Delete logs linked to this tracker, then tracker itself
+  await db.from('activity_logs').delete().eq('user_id', userId).eq('action', FALLBACK_LOG_ACTION).eq('entity_id', id);
+  const { data, error } = await db
+    .from('activity_logs')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId)
+    .eq('action', FALLBACK_TRACKER_ACTION)
+    .select('id')
+    .maybeSingle();
+  if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
+  if (!data) notFound('Tracker not found');
+}
+
+export async function toggleTrackerDay(
+  trackerId: string,
+  logDate: string,
+  userId: string,
+  completed?: boolean,
+): Promise<{ tracker_id: string; log_date: string; completed: boolean }> {
+  const db = getAdmin();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(logDate)) {
+    throw new AppError('Invalid date format (expected YYYY-MM-DD)', 400, 'VALIDATION_ERROR');
+  }
+
+  if (await hasDedicatedTables()) {
+    const { data: tracker } = await db.from('habit_trackers').select('id').eq('id', trackerId).eq('user_id', userId).maybeSingle();
+    if (!tracker) notFound('Tracker not found');
+
+    const { data: existing } = await db
+      .from('habit_tracker_logs')
+      .select('id, completed')
+      .eq('tracker_id', trackerId)
+      .eq('user_id', userId)
+      .eq('log_date', logDate)
+      .maybeSingle();
+
+    const nextState = completed !== undefined ? completed : !(existing?.completed ?? false);
+    if (!nextState) {
+      if (existing) {
+        await db.from('habit_tracker_logs').delete().eq('id', existing.id).eq('user_id', userId);
+      }
+      return { tracker_id: trackerId, log_date: logDate, completed: false };
+    }
+
+    if (existing) {
+      await db.from('habit_tracker_logs').update({ completed: true }).eq('id', existing.id).eq('user_id', userId);
+    } else {
+      const { error } = await db.from('habit_tracker_logs').insert({
+        user_id: userId,
+        tracker_id: trackerId,
+        log_date: logDate,
+        completed: true,
+      });
+      if (error) throw new AppError(error.message, 400, 'DATABASE_ERROR');
+    }
+    return { tracker_id: trackerId, log_date: logDate, completed: true };
+  }
+
+  // Fallback storage in activity_logs
+  const { data: tracker } = await db
+    .from('activity_logs')
+    .select('id')
+    .eq('id', trackerId)
+    .eq('user_id', userId)
+    .eq('action', FALLBACK_TRACKER_ACTION)
+    .maybeSingle();
+  if (!tracker) notFound('Tracker not found');
+
+  const { data: logsForTracker } = await db
+    .from('activity_logs')
+    .select('id, metadata')
+    .eq('user_id', userId)
+    .eq('action', FALLBACK_LOG_ACTION)
+    .eq('entity_id', trackerId);
+
+  const existing = (logsForTracker ?? []).find((r) => (r.metadata as Record<string, unknown>)?.log_date === logDate);
+  const nextState = completed !== undefined ? completed : !existing;
+
+  if (!nextState) {
+    if (existing) {
+      await db.from('activity_logs').delete().eq('id', existing.id).eq('user_id', userId);
+    }
+    return { tracker_id: trackerId, log_date: logDate, completed: false };
+  }
+
+  if (!existing) {
+    const { error } = await db.from('activity_logs').insert({
+      user_id: userId,
+      action: FALLBACK_LOG_ACTION,
+      entity_type: 'tracker_log',
+      entity_id: trackerId,
+      metadata: { tracker_id: trackerId, log_date: logDate, completed: true },
+    });
+    if (error) throw new AppError(error.message, 400, 'DATABASE_ERROR');
+  }
+  return { tracker_id: trackerId, log_date: logDate, completed: true };
+}

@@ -1,0 +1,13 @@
+import { Router } from 'express';
+import { universityController } from '../controllers/universityController.js';
+import { asyncHandler } from '../middleware/errorHandler.js';
+
+export const universityRouter = Router();
+
+universityRouter.get('/', asyncHandler(universityController.list));
+universityRouter.post('/', asyncHandler(universityController.create));
+universityRouter.post('/bulk-delete', asyncHandler(universityController.bulkDelete));
+universityRouter.post('/file-upload-url', asyncHandler(universityController.fileUploadUrl));
+universityRouter.get('/file-url', asyncHandler(universityController.fileDownloadUrl));
+universityRouter.patch('/:id', asyncHandler(universityController.update));
+universityRouter.delete('/:id', asyncHandler(universityController.remove));
