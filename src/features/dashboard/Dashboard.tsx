@@ -7,6 +7,7 @@ import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import ErrorBanner from '../../components/ui/ErrorBanner';
 import UserAvatar from '../../components/ui/UserAvatar';
 import ProjectThumb from '../../components/projects/ProjectThumb';
+import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
 import { MultiLineChart, DoughnutChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import type { ActivityLog, AppNotification, CalendarEvent, Goal, Project, Task } from '../../types';
@@ -367,6 +368,9 @@ function TechDashboard() {
           <GradientStat variant="gold" icon="bi-trophy-fill" value={summary.loading ? '…' : stats.active_goals ?? 0} label="Goals Active" hint={`${stats.completed_goals ?? 0} completed`} />
         </div>
       </div>
+
+      {/* Daily Momentum & Habit Tracker */}
+      <DashboardDailyTracker />
 
       {/* Productivity / Today / Notifications */}
       <div className="row g-3 mb-3">

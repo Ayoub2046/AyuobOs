@@ -3,6 +3,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import { useToast } from '../../components/ui/Toast';
+import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
 import type {
   Achievement,
   CalendarEvent,
@@ -327,6 +328,9 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
           </div>
         ))}
       </div>
+
+      {/* Daily Momentum & Study/Project Tracker */}
+      <DashboardDailyTracker />
 
       {/* Row 2: My Calendar | My Tasks | Learning Progress */}
       <div className="row g-3 mb-3 align-items-stretch">
