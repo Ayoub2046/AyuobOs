@@ -121,8 +121,16 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
       if (!due || due <= todayKey || start === todayKey || t.status === 'In Progress' || t.status === 'Review') today.push(t);
       if (!due || due <= weekEndKey) week.push(t);
     }
-    return { today: today.length > 0 ? today : pendingTasks, week: week.length > 0 ? week : pendingTasks, overdue };
-  }, [pendingTasks, todayKey]);
+    const completedToday = tasks.items
+      .filter((t) => t.status === 'Completed' && t.completed_at?.slice(0, 10) === todayKey)
+      .sort((a, b) => String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? '')));
+    return {
+      today: today.length > 0 ? today : pendingTasks,
+      week: week.length > 0 ? week : pendingTasks,
+      overdue,
+      completedToday,
+    };
+  }, [pendingTasks, tasks.items, todayKey]);
 
   const displayedTasks = taskTab === 'today' ? taskBuckets.today : taskTab === 'week' ? taskBuckets.week : taskBuckets.overdue;
 
@@ -458,35 +466,60 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
               ))}
             </div>
 
-            <div className="d-flex flex-column gap-2 flex-grow-1 mb-3">
-              {displayedTasks.length === 0 ? (
+            <div className="d-flex flex-column gap-2 flex-grow-1 mb-3" style={{ maxHeight: 260, overflowY: 'auto' }}>
+              {displayedTasks.length === 0 && (taskTab !== 'today' || taskBuckets.completedToday.length === 0) ? (
                 <div className="text-center text-muted-ayuob small py-4">
                   <i className="bi bi-check2-all fs-4 d-block mb-1 text-success" />
                   All caught up in this list!
                 </div>
               ) : (
-                displayedTasks.slice(0, 4).map((t) => {
-                  const prioCls = t.priority === 'Critical' || t.priority === 'High'
-                    ? 'priority-high'
-                    : t.priority === 'Low'
-                      ? 'priority-low'
-                      : 'priority-medium';
-                  return (
-                    <div key={t.id} className="dash-task-row d-flex align-items-center gap-2">
-                      <input
-                        type="checkbox"
-                        className="form-check-input m-0"
-                        checked={t.status === 'Completed'}
-                        aria-label={`Complete ${t.title}`}
-                        onChange={() => void toggleTask(t)}
-                      />
-                      <a href={`/tasks/${t.id}`} className="task-title small fw-medium text-reset text-decoration-none text-truncate flex-grow-1">
-                        {t.title}
-                      </a>
-                      <span className={`priority-pill ${prioCls}`}>{t.priority}</span>
-                    </div>
-                  );
-                })
+                <>
+                  {displayedTasks.slice(0, 12).map((t) => {
+                    const prioCls = t.priority === 'Critical' || t.priority === 'High'
+                      ? 'priority-high'
+                      : t.priority === 'Low'
+                        ? 'priority-low'
+                        : 'priority-medium';
+                    return (
+                      <div key={t.id} className="dash-task-row d-flex align-items-center gap-2">
+                        <input
+                          type="checkbox"
+                          className="form-check-input m-0 flex-shrink-0"
+                          checked={false}
+                          aria-label={`Complete ${t.title}`}
+                          onChange={() => void toggleTask(t)}
+                        />
+                        <a href={`/tasks/${t.id}`} className="task-title small fw-medium text-reset text-decoration-none text-truncate flex-grow-1">
+                          {t.title}
+                        </a>
+                        <span className={`priority-pill flex-shrink-0 ${prioCls}`}>{t.priority}</span>
+                      </div>
+                    );
+                  })}
+                  {taskTab === 'today' && taskBuckets.completedToday.length > 0 && (
+                    <>
+                      <div className="d-flex align-items-center gap-2 px-1 pt-1 text-muted-ayuob" style={{ fontSize: '0.66rem', fontWeight: 700 }}>
+                        <i className="bi bi-check-circle-fill text-success" />
+                        <span>Completed today ({taskBuckets.completedToday.length})</span>
+                        <span className="flex-grow-1 border-top border-ayuob" />
+                      </div>
+                      {taskBuckets.completedToday.slice(0, 8).map((t) => (
+                        <div key={t.id} className="dash-task-row d-flex align-items-center gap-2 is-done">
+                          <input
+                            type="checkbox"
+                            className="form-check-input m-0 flex-shrink-0"
+                            checked
+                            aria-label={`Reopen ${t.title}`}
+                            onChange={() => void toggleTask(t)}
+                          />
+                          <a href={`/tasks/${t.id}`} className="task-title small text-decoration-line-through text-muted-ayuob text-truncate flex-grow-1">
+                            {t.title}
+                          </a>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </>
               )}
             </div>
 
