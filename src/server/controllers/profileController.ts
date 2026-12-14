@@ -12,6 +12,10 @@ type UiPreferences = {
   density?: 'compact' | 'comfortable' | 'spacious';
   sidebar_collapsed?: boolean;
   starred_projects?: string[];
+  learning_track?: 'tech' | 'health_science' | 'agricultural_science';
+  login_background_url?: string | null;
+  login_background_path?: string | null;
+  business_logo?: string | null;
 };
 
 function formatSettingsRow(row: Record<string, unknown>) {
@@ -130,6 +134,32 @@ export const profileController = {
 
   /** Signed temporary URL for a private avatar stored under the owner's folder. */
   async avatarDownloadUrl(req: Request, res: Response) {
+    const path = String(req.query.path ?? '');
+    if (!path.startsWith(`${req.userId}/`) || path.includes('..')) {
+      throw new AppError('Invalid file path', 400, 'INVALID_PATH');
+    }
+    const { data, error } = await getAdmin().storage.from('ayuob-files').createSignedUrl(path, 3600);
+    if (error) throw new AppError(error.message, 500, 'STORAGE_ERROR');
+    ok(res, { signedUrl: data.signedUrl });
+  },
+
+  /** Signed upload URL for a custom business logo stored under the user's private folder. */
+  async businessLogoUploadUrl(req: Request, res: Response) {
+    await ensureFilesBucket();
+    const path = `${req.userId}/business/${randomUUID()}`;
+    const { data, error } = await getAdmin().storage.from('ayuob-files').createSignedUploadUrl(path);
+    if (error || !data) throw new AppError(error?.message || 'Could not create signed upload URL', 500, 'STORAGE_ERROR');
+    ok(res, {
+      ...data,
+      signedUrl: data.signedUrl,
+      signedUploadUrl: data.signedUrl,
+      token: data.token,
+      path,
+    });
+  },
+
+  /** Signed temporary URL for a private business logo stored under the user's folder. */
+  async businessLogoDownloadUrl(req: Request, res: Response) {
     const path = String(req.query.path ?? '');
     if (!path.startsWith(`${req.userId}/`) || path.includes('..')) {
       throw new AppError('Invalid file path', 400, 'INVALID_PATH');

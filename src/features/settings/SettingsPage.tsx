@@ -12,6 +12,7 @@ import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import Modal from '../../components/ui/Modal';
 import UserAvatar from '../../components/ui/UserAvatar';
 import LoginBackgroundManager from '../../components/auth/LoginBackgroundManager';
+import BusinessLogoManager from '../../components/business/BusinessLogoManager';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
@@ -402,11 +403,34 @@ function SettingsPageContent() {
               </div>
             </div>
 
-            {/* Super Admin: Login Page Background Customization */}
+            {/* Super Admin: Business Logo & Login Page Background Customization */}
             {profile?.is_owner === true && (
-              <div className="row g-3 mb-3">
-                <div className="col-12">
-                  <div className="dash-card">
+              <div className="row g-3 mb-3 align-items-stretch">
+                <div className="col-12 col-xl-6">
+                  <div className="dash-card h-100">
+                    <div className="dash-card-head">
+                      <div>
+                        <h3 className="dash-card-title mb-0">
+                          <i className="bi bi-building-fill text-primary" />
+                          Business Logo
+                        </h3>
+                        <div className="small text-muted-ayuob mt-1">
+                          Upload or link your company logo shown in the Business workspace and sidebar.
+                        </div>
+                      </div>
+                      <span className="badge rounded-pill" style={{ background: '#e6fbcc', color: '#14532d', fontSize: '0.7rem' }}>
+                        JSOM TECH
+                      </span>
+                    </div>
+                    <BusinessLogoManager
+                      brandName="JSOM TECH"
+                      compact
+                      onUpdated={(saved) => settings.setData(saved)}
+                    />
+                  </div>
+                </div>
+                <div className="col-12 col-xl-6">
+                  <div className="dash-card h-100">
                     <div className="dash-card-head">
                       <div>
                         <h3 className="dash-card-title mb-0">
@@ -414,14 +438,14 @@ function SettingsPageContent() {
                           Login Page Background
                         </h3>
                         <div className="small text-muted-ayuob mt-1">
-                          Customize the full-screen wallpaper shown on <code>/login</code>. Stored in Supabase Storage &amp; Postgres (Super Admin only).
+                          Customize the full-screen wallpaper shown on <code>/login</code>. Stored in Supabase Storage &amp; Postgres.
                         </div>
                       </div>
                       <span className="badge rounded-pill" style={{ background: '#e6fbcc', color: '#14532d', fontSize: '0.7rem' }}>
                         Super Admin
                       </span>
                     </div>
-                    <LoginBackgroundManager />
+                    <LoginBackgroundManager compact />
                   </div>
                 </div>
               </div>

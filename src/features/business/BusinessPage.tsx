@@ -1,13 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import ResourceManager, { type Field, type Column } from '../../components/ui/ResourceManager';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { useAuth } from '../../hooks/useAuth';
-import { api } from '../../services/api';
+import { useBusinessLogoUrl } from '../../services/businessLogo';
 import PastelStatCard from '../../components/ui/PastelStatCard';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
+import Modal from '../../components/ui/Modal';
+import BusinessLogoManager from '../../components/business/BusinessLogoManager';
 import { BarChart, DoughnutChart, MultiLineChart } from '../../components/charts';
 import type { BusinessTransaction, Client, Note, Project, Task, UserSettings } from '../../types';
 import { useToast } from '../../components/ui/Toast';
@@ -119,7 +121,25 @@ function timeAgo(iso: string): string {
   return days === 1 ? '1d ago' : `${days}d ago`;
 }
 
-function WorkspaceLogo({ brandName, isOwner }: { brandName: string; isOwner: boolean }) {
+function WorkspaceLogo({
+  brandName,
+  isOwner,
+  logoPath,
+  onEdit,
+}: {
+  brandName: string;
+  isOwner: boolean;
+  logoPath?: string | null;
+  onEdit?: () => void;
+}) {
+  const logoUrl = useBusinessLogoUrl(logoPath);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [logoUrl]);
+
+  const showImage = Boolean(logoUrl && !imgError);
   const initials = isOwner
     ? 'JS'
     : brandName
@@ -128,15 +148,36 @@ function WorkspaceLogo({ brandName, isOwner }: { brandName: string; isOwner: boo
         .slice(0, 2)
         .map((w) => w[0]?.toUpperCase() ?? '')
         .join('') || 'MB';
+
   return (
-    <div className="jsom-logo-box">
-      <svg viewBox="0 0 80 54" width="64" height="44" aria-hidden="true">
-        <text x="8" y="39" fontFamily="Inter, system-ui, sans-serif" fontWeight="900" fontSize="34" fill="#0c2444">{initials}</text>
-        <path d="M10 42 C 28 48, 52 40, 72 16" fill="none" stroke="#97f827" strokeWidth="5" strokeLinecap="round" />
-      </svg>
-      <div className="fw-bold text-truncate" style={{ fontSize: '0.68rem', color: '#0c2444', letterSpacing: '0.03em', maxWidth: 88 }}>{brandName}</div>
-      <div style={{ fontSize: '0.45rem', color: '#64748b' }}>{isOwner ? 'We Build Your Digital Future' : 'Private Workspace'}</div>
-    </div>
+    <button
+      type="button"
+      className={`jsom-logo-box jsom-logo-box-interactive ${showImage ? 'jsom-logo-box-has-img' : ''}`}
+      onClick={onEdit}
+      title="Update business logo"
+      aria-label="Update business logo"
+    >
+      {showImage ? (
+        <img
+          src={logoUrl!}
+          alt={`${brandName} logo`}
+          className="jsom-logo-box-img"
+          onError={() => setImgError(true)}
+        />
+      ) : (
+        <>
+          <svg viewBox="0 0 80 54" width="64" height="44" aria-hidden="true">
+            <text x="8" y="39" fontFamily="Inter, system-ui, sans-serif" fontWeight="900" fontSize="34" fill="#0c2444">{initials}</text>
+            <path d="M10 42 C 28 48, 52 40, 72 16" fill="none" stroke="#97f827" strokeWidth="5" strokeLinecap="round" />
+          </svg>
+          <div className="fw-bold text-truncate" style={{ fontSize: '0.68rem', color: '#0c2444', letterSpacing: '0.03em', maxWidth: 88 }}>{brandName}</div>
+          <div style={{ fontSize: '0.45rem', color: '#64748b' }}>{isOwner ? 'We Build Your Digital Future' : 'Private Workspace'}</div>
+        </>
+      )}
+      <span className="jsom-logo-edit-badge" aria-hidden="true">
+        <i className="bi bi-camera-fill" />
+      </span>
+    </button>
   );
 }
 
@@ -151,18 +192,20 @@ export default function BusinessPage() {
 }
 
 function BusinessPageContent() {
-  const { profile } = useAuth();
+  const { profile, settings: authSettings, updateSettings } = useAuth();
   const isOwner = profile?.is_owner === true;
   const brandName = isOwner ? 'JSOM TECH' : (profile?.company?.trim() || 'My Business');
   const [tab, setTab] = useState<Tab>('overview');
   const [perfRange, setPerfRange] = useState<12 | 6>(12);
+  const [logoModalOpen, setLogoModalOpen] = useState(false);
   const settings = useApiData<UserSettings>('/api/profile/settings');
   const bizProjects = useApiList<Project>('/api/projects', { category: 'Business', page_size: 100, sort: 'updated_at', dir: 'desc' });
   const clients = useApiList<Client>('/api/business/clients', { page_size: 100, sort: 'created_at', dir: 'desc' });
   const bizTasks = useApiList<Task>('/api/tasks', { category: 'Business', page_size: 100, sort: 'updated_at', dir: 'desc' });
   const transactions = useApiList<BusinessTransaction>('/api/business/transactions', { page_size: 300, sort: 'transaction_date', dir: 'desc' });
   const toast = useToast();
-  const enabled = settings.data?.financial_modules_enabled === true;
+  const enabled = (authSettings?.financial_modules_enabled ?? settings.data?.financial_modules_enabled) === true;
+  const businessLogoPath = authSettings?.ui_preferences?.business_logo ?? settings.data?.ui_preferences?.business_logo ?? null;
 
   function reloadAll() {
     void Promise.all([bizProjects.reload(), clients.reload(), bizTasks.reload(), transactions.reload()]);
@@ -285,8 +328,8 @@ function BusinessPageContent() {
 
   async function enableFinance() {
     try {
-      await api.patch('/api/profile/settings', { financial_modules_enabled: true });
-      await settings.reload();
+      const saved = await updateSettings({ financial_modules_enabled: true });
+      settings.setData(saved);
       toast.success('Private finance modules enabled');
     } catch (err) {
       toast.error('Could not enable finance modules', err instanceof Error ? err.message : undefined);
@@ -303,7 +346,12 @@ function BusinessPageContent() {
           <div className="row g-3 align-items-center">
             <div className="col-12 col-xl-8">
               <div className="d-flex flex-column flex-sm-row align-items-sm-center gap-3">
-                <WorkspaceLogo brandName={brandName} isOwner={isOwner} />
+                <WorkspaceLogo
+                  brandName={brandName}
+                  isOwner={isOwner}
+                  logoPath={businessLogoPath}
+                  onEdit={() => setLogoModalOpen(true)}
+                />
                 <div className="min-w-0">
                   <span
                     className="badge rounded-pill fw-semibold mb-2 d-inline-flex align-items-center gap-1"
@@ -329,6 +377,13 @@ function BusinessPageContent() {
 
             <div className="col-12 col-xl-4">
               <div className="d-flex flex-wrap justify-content-xl-end align-items-center gap-2 mb-2">
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary btn-sm rounded-3 px-3 py-2 fw-semibold"
+                  onClick={() => setLogoModalOpen(true)}
+                >
+                  <i className="bi bi-image me-1" />Update Logo
+                </button>
                 <span className="badge rounded-3 bg-body border border-ayuob text-muted-ayuob px-3 py-2 fw-semibold">
                   <i className="bi bi-calendar3 me-1" />
                   {new Date().toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}
@@ -835,6 +890,20 @@ function BusinessPageContent() {
             onChanged={reloadAll}
           />
         )}
+
+        <Modal
+          open={logoModalOpen}
+          onClose={() => setLogoModalOpen(false)}
+          title={`Update ${brandName} Logo`}
+          size="lg"
+        >
+          <BusinessLogoManager
+            brandName={brandName}
+            onUpdated={(saved) => {
+              settings.setData(saved);
+            }}
+          />
+        </Modal>
     </AppShell>
   );
 }

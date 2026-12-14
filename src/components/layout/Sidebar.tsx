@@ -3,6 +3,7 @@ import { navItems } from './nav';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import { api } from '../../services/api';
+import { useBusinessLogoUrl } from '../../services/businessLogo';
 import UserAvatar from '../ui/UserAvatar';
 import { resolveLearningTrack } from '../../features/learning/learningTracks';
 
@@ -32,9 +33,15 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
   const [unread, setUnread] = useState(0);
   const [pendingTasks, setPendingTasks] = useState(0);
   const [trashCount, setTrashCount] = useState(0);
+  const [businessLogoError, setBusinessLogoError] = useState(false);
   const { profile, settings } = useAuth();
   const { mode, toggle } = useTheme();
   const track = resolveLearningTrack(profile, settings);
+  const businessLogoUrl = useBusinessLogoUrl(settings?.ui_preferences?.business_logo);
+
+  useEffect(() => {
+    setBusinessLogoError(false);
+  }, [businessLogoUrl]);
 
   const refreshCounts = useCallback(() => {
     void api.get<{ count: number }>('/api/notifications/unread-count')
@@ -144,7 +151,18 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
         <div className="sidebar-footer">
           {isOwner ? (
             <a href="/business" className="jsom-card" aria-label="JSOM TECH workspace">
-              <span className="jsom-icon"><i className="bi bi-rocket-takeoff-fill" /></span>
+              <span className={`jsom-icon ${businessLogoUrl && !businessLogoError ? 'jsom-icon-custom' : ''}`}>
+                {businessLogoUrl && !businessLogoError ? (
+                  <img
+                    src={businessLogoUrl}
+                    alt="JSOM TECH logo"
+                    className="jsom-icon-img"
+                    onError={() => setBusinessLogoError(true)}
+                  />
+                ) : (
+                  <i className="bi bi-rocket-takeoff-fill" />
+                )}
+              </span>
               <span>
                 <span className="jsom-title">JSOM TECH</span>
                 <span className="jsom-sub">Innovating Tomorrow</span>

@@ -204,6 +204,10 @@ export const uiPreferencesSchema = z.object({
   learning_track: z.enum(['tech', 'health_science', 'agricultural_science']).optional(),
   login_background_url: z.string().trim().max(1000).nullable().optional(),
   login_background_path: z.string().trim().max(500).nullable().optional(),
+  business_logo: z.string().trim().max(1000).refine(
+    (v) => v === '' || /^https?:\/\//i.test(v) || v.startsWith('/') || (!v.includes('..') && !/^[a-z][a-z0-9+.-]*:/i.test(v)),
+    'Enter a valid http(s) image URL or uploaded image path',
+  ).nullable().optional(),
 });
 
 export const loginBackgroundUpdate = z.object({

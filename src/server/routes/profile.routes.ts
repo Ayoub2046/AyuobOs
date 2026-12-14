@@ -10,6 +10,8 @@ profileRouter.patch('/settings', asyncHandler(profileController.updateSettings))
 profileRouter.post('/password', asyncHandler(profileController.updatePassword));
 profileRouter.post('/avatar-url', asyncHandler(profileController.avatarUploadUrl));
 profileRouter.get('/avatar-url', asyncHandler(profileController.avatarDownloadUrl));
+profileRouter.post('/business-logo-upload-url', asyncHandler(profileController.businessLogoUploadUrl));
+profileRouter.get('/business-logo-url', asyncHandler(profileController.businessLogoDownloadUrl));
 profileRouter.get('/activity', asyncHandler(profileController.activity));
 profileRouter.delete('/account', asyncHandler(profileController.deleteAccount));
 profileRouter.get('/', asyncHandler(profileController.me));

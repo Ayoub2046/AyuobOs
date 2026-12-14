@@ -425,6 +425,7 @@ export interface UiPreferences {
   sidebar_collapsed?: boolean;
   starred_projects?: string[];
   learning_track?: LearningTrack;
+  business_logo?: string | null;
 }
 
 export interface UserSettings {
