@@ -4,6 +4,8 @@ import { useApiData, useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import { useToast } from '../../components/ui/Toast';
 import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
+import ImportButton from '../../components/import/ImportButton';
+import { downloadExcelTemplate } from '../import/excelUtils';
 import type {
   Achievement,
   CalendarEvent,
@@ -487,9 +489,31 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
               )}
             </div>
 
-            <a href="/tasks/new" className="btn btn-outline-secondary btn-sm w-100 rounded-pill py-2 fw-semibold mt-auto text-decoration-none">
-              <i className="bi bi-plus-lg me-1" />Add New Task
-            </a>
+            <div className="d-flex flex-wrap gap-2 mt-auto">
+              <a href="/tasks/new" className="btn btn-outline-secondary btn-sm flex-grow-1 rounded-pill py-2 fw-semibold text-decoration-none">
+                <i className="bi bi-plus-lg me-1" />Add New Task
+              </a>
+              <ImportButton
+                entity="tasks"
+                size="sm"
+                label="Import"
+                className="rounded-pill px-3"
+                onImported={() => void Promise.all([tasks.reload(), events.reload()])}
+              />
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm rounded-pill px-2 fw-semibold"
+                title="Download Excel Tasks Template"
+                onClick={() => {
+                  void downloadExcelTemplate('tasks', track).then(
+                    () => toast.success('Tasks Excel template downloaded'),
+                    (err) => toast.error('Could not download template', err instanceof Error ? err.message : undefined),
+                  );
+                }}
+              >
+                <i className="bi bi-file-earmark-excel text-success" />
+              </button>
+            </div>
           </div>
         </div>
 

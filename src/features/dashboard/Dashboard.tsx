@@ -8,6 +8,8 @@ import ErrorBanner from '../../components/ui/ErrorBanner';
 import UserAvatar from '../../components/ui/UserAvatar';
 import ProjectThumb from '../../components/projects/ProjectThumb';
 import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
+import ImportButton from '../../components/import/ImportButton';
+import { downloadExcelTemplate } from '../import/excelUtils';
 import { MultiLineChart, DoughnutChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import type { ActivityLog, AppNotification, CalendarEvent, Goal, Project, Task } from '../../types';
@@ -209,7 +211,7 @@ function TechDashboard() {
 
   useEffect(() => setNow(new Date()), []);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDateKey(new Date());
   const stats = summary.data?.stats ?? {};
   const daily = useMemo(() => summary.data?.productivity?.daily ?? {}, [summary.data]);
   const focusByDay = useMemo(() => focus.data?.by_day ?? {}, [focus.data]);
@@ -401,10 +403,57 @@ function TechDashboard() {
           <div className="dash-card h-100 d-flex flex-column">
             <div className="dash-card-head">
               <h3 className="dash-card-title"><i className="bi bi-check-circle-fill text-success" />Today&apos;s Tasks</h3>
-              <a className="dash-link" href="/tasks">View all →</a>
+              <div className="d-flex align-items-center gap-2">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary py-0 px-2 rounded-pill d-inline-flex align-items-center gap-1"
+                  style={{ fontSize: '0.7rem', height: 26 }}
+                  title="Download Today’s Tasks Excel template"
+                  onClick={() => {
+                    void downloadExcelTemplate('tasks', 'tech').then(
+                      () => toast.success('Tasks template downloaded', 'Pre-filled with today’s date & instructions.'),
+                      (err) => toast.error('Could not download template', err instanceof Error ? err.message : undefined),
+                    );
+                  }}
+                >
+                  <i className="bi bi-file-earmark-arrow-down text-success" />
+                  <span className="d-none d-sm-inline">Template</span>
+                </button>
+                <a className="dash-link" href="/tasks">View all →</a>
+              </div>
             </div>
             {tasks.loading ? <LoadingSkeleton rows={5} /> : tasks.error ? <ErrorBanner error={tasks.error} onRetry={() => void tasks.reload()} /> : todayTasks.length === 0 ? (
-              <EmptyState icon="bi-check2-circle" title="Nothing scheduled today" message="Add a task to plan your day." action={<a className="btn btn-accent btn-sm" href="/tasks/new">Create task</a>} />
+              <EmptyState
+                icon="bi-check2-circle"
+                title="Nothing scheduled today"
+                message="Add a task or import your daily plan from Excel / CSV."
+                action={(
+                  <div className="d-flex flex-wrap justify-content-center gap-2">
+                    <a className="btn btn-accent btn-sm fw-semibold text-decoration-none" href="/tasks/new">
+                      <i className="bi bi-plus-lg me-1" />Create task
+                    </a>
+                    <ImportButton
+                      entity="tasks"
+                      size="sm"
+                      label="Import Tasks"
+                      onImported={() => void Promise.all([tasks.reload(), events.reload(), summary.reload()])}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1 fw-semibold"
+                      onClick={() => {
+                        void downloadExcelTemplate('tasks', 'tech').then(
+                          () => toast.success('Tasks Excel template downloaded', 'Fill your tasks for today and click Import Tasks.'),
+                          (err) => toast.error('Could not download template', err instanceof Error ? err.message : undefined),
+                        );
+                      }}
+                    >
+                      <i className="bi bi-file-earmark-excel text-success" />
+                      <span>Template</span>
+                    </button>
+                  </div>
+                )}
+              />
             ) : (
               <div className="d-flex flex-column flex-grow-1">
                 {todayTasks.map((t) => {
@@ -425,9 +474,17 @@ function TechDashboard() {
                     </div>
                   );
                 })}
-                <a className="btn btn-outline-secondary btn-sm w-100 mt-auto pt-2 pb-2" href="/tasks/new">
-                  <i className="bi bi-plus-lg me-1" />Add task
-                </a>
+                <div className="d-flex gap-2 mt-auto pt-2">
+                  <a className="btn btn-outline-secondary btn-sm flex-grow-1 py-2 text-decoration-none" href="/tasks/new">
+                    <i className="bi bi-plus-lg me-1" />Add task
+                  </a>
+                  <ImportButton
+                    entity="tasks"
+                    size="sm"
+                    label="Import"
+                    onImported={() => void Promise.all([tasks.reload(), events.reload(), summary.reload()])}
+                  />
+                </div>
               </div>
             )}
           </div>

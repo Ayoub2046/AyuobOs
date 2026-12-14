@@ -205,12 +205,28 @@ export const importController = {
       }
     }
 
-    const validPayloads: Array<{ rowNumber: number; dbRow: Record<string, unknown>; tags: string[] }> = [];
+    const validPayloads: Array<{
+      rowNumber: number;
+      dbRow: Record<string, unknown>;
+      tags: string[];
+      subtasks: Array<{ title: string }>;
+      calendarMeta?: { start_at: string; end_at: string; all_day: boolean };
+    }> = [];
     const errors: Array<{ row: number; message: string }> = [];
 
     parsedBody.data.rows.forEach((rawRow, idx) => {
       const rowNumber = idx + 2; // 1-based header + data row
       const cleaned = cleanEmptyStrings(rawRow);
+
+      // Extract optional calendar auto-sync metadata for tasks before Zod validation
+      const taskCalStart = typeof cleaned.calendar_start_at === 'string' ? cleaned.calendar_start_at : null;
+      const taskCalEnd = typeof cleaned.calendar_end_at === 'string' ? cleaned.calendar_end_at : null;
+      const taskCalAllDay = cleaned.calendar_all_day === true;
+      const taskAddToCal = cleaned.add_to_calendar === true;
+      delete cleaned.calendar_start_at;
+      delete cleaned.calendar_end_at;
+      delete cleaned.calendar_all_day;
+      delete cleaned.add_to_calendar;
 
       // Resolve friendly foreign-key names to UUIDs
       if (typeof cleaned.project_name === 'string') {
@@ -252,6 +268,11 @@ export const importController = {
       const tags = Array.isArray(validated.tags)
         ? [...new Set((validated.tags as string[]).map((t) => String(t).trim()).filter(Boolean))]
         : [];
+      const subtasks = Array.isArray(validated.subtasks)
+        ? (validated.subtasks as Array<{ title?: string }>)
+            .map((s) => ({ title: String(s?.title ?? '').trim().slice(0, 200) }))
+            .filter((s) => s.title.length > 0)
+        : [];
 
       const dbRow: Record<string, unknown> = { ...validated, user_id: userId };
       for (const field of def.stripFields ?? []) {
@@ -262,10 +283,31 @@ export const importController = {
         dbRow.slug = makeSlug(String(dbRow.name ?? 'project'));
       }
 
-      validPayloads.push({ rowNumber, dbRow, tags });
+      const calendarMeta =
+        entityKey === 'tasks' && taskAddToCal && taskCalStart && !Number.isNaN(Date.parse(taskCalStart))
+          ? {
+              start_at: taskCalStart,
+              end_at: taskCalEnd && !Number.isNaN(Date.parse(taskCalEnd))
+                ? taskCalEnd
+                : new Date(Date.parse(taskCalStart) + 60 * 60 * 1000).toISOString(),
+              all_day: taskCalAllDay,
+            }
+          : undefined;
+
+      validPayloads.push({ rowNumber, dbRow, tags, subtasks, calendarMeta });
     });
 
     let imported = 0;
+
+    const mapTaskCategoryToCalType = (cat: string): string => {
+      const c = (cat || '').toLowerCase();
+      if (c.includes('business') && req.isOwner) return 'Business';
+      if (c.includes('research')) return 'Research';
+      if (c.includes('learn') || c.includes('study')) return 'Learning';
+      if (c.includes('academ') || c.includes('exam') || c.includes('anatomy') || c.includes('clinic') || c.includes('agronom')) return 'Academic';
+      if (c.includes('meet')) return 'Meeting';
+      return 'Personal';
+    };
 
     if (validPayloads.length > 0) {
       // Insert in chunks of 100 for fast, reliable Postgres writes
@@ -293,6 +335,24 @@ export const importController = {
                   item.tags.map((tag) => ({ user_id: userId, [def.tagTable!.column]: singleRow.id, tag })),
                 );
               }
+              if (entityKey === 'tasks' && item.subtasks.length > 0) {
+                await admin.from('subtasks').insert(
+                  item.subtasks.map((s) => ({ user_id: userId, task_id: singleRow.id, title: s.title, completed: false })),
+                );
+              }
+              if (entityKey === 'tasks' && item.calendarMeta) {
+                await admin.from('calendar_events').insert({
+                  user_id: userId,
+                  title: String(item.dbRow.title ?? 'Scheduled Task').slice(0, 200),
+                  description: typeof item.dbRow.description === 'string' ? item.dbRow.description : null,
+                  type: mapTaskCategoryToCalType(String(item.dbRow.category ?? '')),
+                  start_at: item.calendarMeta.start_at,
+                  end_at: item.calendarMeta.end_at,
+                  all_day: item.calendarMeta.all_day,
+                  project_id: item.dbRow.project_id ?? null,
+                  task_id: singleRow.id,
+                });
+              }
             }
           }
           continue;
@@ -310,6 +370,36 @@ export const importController = {
           });
           if (tagInserts.length > 0) {
             await admin.from(def.tagTable.table).insert(tagInserts);
+          }
+        }
+
+        if (entityKey === 'tasks' && insertedRows.length === chunk.length) {
+          const subtaskInserts: Array<Record<string, unknown>> = [];
+          const calInserts: Array<Record<string, unknown>> = [];
+          insertedRows.forEach((row, idx) => {
+            const item = chunk[idx];
+            for (const sub of item.subtasks) {
+              subtaskInserts.push({ user_id: userId, task_id: row.id, title: sub.title, completed: false });
+            }
+            if (item.calendarMeta) {
+              calInserts.push({
+                user_id: userId,
+                title: String(item.dbRow.title ?? 'Scheduled Task').slice(0, 200),
+                description: typeof item.dbRow.description === 'string' ? item.dbRow.description : null,
+                type: mapTaskCategoryToCalType(String(item.dbRow.category ?? '')),
+                start_at: item.calendarMeta.start_at,
+                end_at: item.calendarMeta.end_at,
+                all_day: item.calendarMeta.all_day,
+                project_id: item.dbRow.project_id ?? null,
+                task_id: row.id,
+              });
+            }
+          });
+          if (subtaskInserts.length > 0) {
+            await admin.from('subtasks').insert(subtaskInserts);
+          }
+          if (calInserts.length > 0) {
+            await admin.from('calendar_events').insert(calInserts);
           }
         }
       }

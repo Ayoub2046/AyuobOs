@@ -2,6 +2,10 @@ import { useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import ImportButton from '../../components/import/ImportButton';
+import { downloadExcelTemplate } from '../import/excelUtils';
+import { useAuth } from '../../hooks/useAuth';
+import { resolveLearningTrack } from '../learning/learningTracks';
+import { useToast } from '../../components/ui/Toast';
 import TasksPage, { type TaskView } from './TasksPage';
 
 const viewMeta: { key: TaskView; label: string; icon: string }[] = [
@@ -12,12 +16,22 @@ const viewMeta: { key: TaskView; label: string; icon: string }[] = [
 ];
 
 export default function TasksListPage() {
+  return (
+    <ProtectedRoute>
+      <TasksListPageContent />
+    </ProtectedRoute>
+  );
+}
+
+function TasksListPageContent() {
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
+  const toast = useToast();
   const [view, setView] = useState<TaskView>('kanban');
   const [createOpen, setCreateOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
   return (
-    <ProtectedRoute>
       <AppShell title="My Tasks" subtitle="Manage your daily tasks and stay productive." breadcrumbs={['Tasks']} hideHeader>
         <nav aria-label="Breadcrumb" className="subpage-crumb">
           <a href="/dashboard" aria-label="Dashboard"><i className="bi bi-house-door" /></a>
@@ -52,7 +66,20 @@ export default function TasksListPage() {
                 </button>
               ))}
             </div>
-            <ImportButton entity="tasks" label="Import" onImported={() => setRefreshKey((k) => k + 1)} />
+            <button
+              type="button"
+              className="btn btn-outline-secondary rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 fw-semibold"
+              onClick={() => {
+                void downloadExcelTemplate('tasks', track).then(
+                  () => toast.success('Tasks Excel template downloaded', 'Includes today’s sample tasks, reminders, subtasks & instructions.'),
+                  (err) => toast.error('Could not download template', err instanceof Error ? err.message : undefined),
+                );
+              }}
+            >
+              <i className="bi bi-file-earmark-arrow-down-fill text-success" />
+              <span>Template</span>
+            </button>
+            <ImportButton entity="tasks" label="Import Tasks" onImported={() => setRefreshKey((k) => k + 1)} />
             <a
               href="/tasks/new"
               className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none"
@@ -71,6 +98,5 @@ export default function TasksListPage() {
           setCreateOpen={setCreateOpen}
         />
       </AppShell>
-    </ProtectedRoute>
   );
 }

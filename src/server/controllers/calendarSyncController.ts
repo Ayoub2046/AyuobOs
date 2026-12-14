@@ -151,10 +151,10 @@ function parseReminderMinutes(description: string | null | undefined, fallbackMi
   return num;
 }
 
-/** Extracts optional recurrence rule from description (e.g. "Repeat: Weekly"). */
+/** Extracts optional recurrence rule from description (e.g. "Repeat: Weekly" or "Recurring: Daily"). */
 function parseRecurrenceRule(description: string | null | undefined): string | null {
   const text = String(description ?? '');
-  const match = text.match(/Repeat:\s*(Daily|Weekly|Monthly)/i);
+  const match = text.match(/(?:Repeat|Recurring):\s*(Daily|Weekly|Monthly)/i);
   if (!match) return null;
   const freq = match[1].toUpperCase();
   if (freq === 'DAILY') return 'FREQ=DAILY;COUNT=60';

@@ -6,6 +6,8 @@ import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import type { Priority, Project, Task, TaskStatus } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import ImportButton from '../../components/import/ImportButton';
+import { downloadCsvTemplate, downloadExcelTemplate } from '../import/excelUtils';
 import { resolveLearningTrack } from '../learning/learningTracks';
 import { TRACK_WORKSPACE, type TrackTaskTemplate } from '../learning/trackWorkspaceConfig';
 
@@ -274,9 +276,13 @@ function TaskNewPageContent() {
               : category === 'Learning' ? 'Learning'
                 : category === 'Academic' ? 'Academic'
                   : 'Personal';
+        const calExtras: string[] = [];
+        if (reminder !== 'None') calExtras.push(`Reminder: ${reminder}`);
+        if (recurring !== 'None') calExtras.push(`Repeat: ${recurring}`);
+        const calDesc = [description.trim(), calExtras.length ? calExtras.join(' · ') : ''].filter(Boolean).join('\n\n') || null;
         await api.post('/api/calendar', {
           title: trimmedTitle,
-          description: description.trim() || null,
+          description: calDesc,
           type: calType,
           start_at: startLocal.toISOString(),
           end_at: endLocal.toISOString(),
@@ -315,10 +321,32 @@ function TaskNewPageContent() {
           </div>
         </div>
 
-        <a href="/tasks" className="new-proj-back-btn text-decoration-none">
-          <i className="bi bi-arrow-left" />
-          <span>Back to Tasks</span>
-        </a>
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <button
+            type="button"
+            className="btn btn-outline-secondary btn-sm rounded-pill px-3 py-2 d-inline-flex align-items-center gap-1 fw-semibold"
+            onClick={() => {
+              void downloadExcelTemplate('tasks', track).then(
+                () => toast.success('Tasks Excel template downloaded', 'Pre-filled with today’s date, reminders & instructions.'),
+                (err) => toast.error('Could not download template', err instanceof Error ? err.message : undefined),
+              );
+            }}
+          >
+            <i className="bi bi-file-earmark-excel-fill text-success" />
+            <span>Download Template</span>
+          </button>
+          <ImportButton
+            entity="tasks"
+            size="sm"
+            label="Import Tasks"
+            className="rounded-pill px-3 py-2"
+            onImported={() => { window.location.href = '/tasks'; }}
+          />
+          <a href="/tasks" className="new-proj-back-btn text-decoration-none">
+            <i className="bi bi-arrow-left" />
+            <span>Back to Tasks</span>
+          </a>
+        </div>
       </div>
 
       {error && (
@@ -682,6 +710,56 @@ function TaskNewPageContent() {
                     </div>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Bulk Import Tasks (CSV / Excel) Card */}
+            <div
+              className="dash-card p-3"
+              style={{
+                background: 'linear-gradient(135deg, rgba(151, 248, 39, 0.12) 0%, rgba(14, 165, 233, 0.06) 100%)',
+                border: '1px solid rgba(101, 163, 13, 0.28)',
+              }}
+            >
+              <div className="d-flex align-items-center gap-2 mb-1">
+                <i className="bi bi-file-earmark-spreadsheet-fill text-success fs-5" />
+                <h2 className="h6 fw-bold mb-0">Bulk Import Daily Tasks</h2>
+              </div>
+              <p className="small text-muted-ayuob mb-3" style={{ fontSize: '0.77rem' }}>
+                Planning multiple tasks for today or this week? Download our template (includes <strong>Due Time</strong>, <strong>Reminders</strong>, <strong>Subtasks</strong> &amp; <strong>Calendar Sync</strong>) and import them all in seconds.
+              </p>
+              <div className="d-flex flex-wrap gap-2">
+                <ImportButton
+                  entity="tasks"
+                  size="sm"
+                  label="Import CSV / Excel"
+                  className="btn-accent text-dark border-0 rounded-pill px-3 fw-bold flex-grow-1 justify-content-center"
+                  onImported={() => { window.location.href = '/tasks'; }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold"
+                  onClick={() => {
+                    void downloadExcelTemplate('tasks', track).then(
+                      () => toast.success('Excel template downloaded', 'Includes Data examples for today + Instructions tab.'),
+                      (err) => toast.error('Download failed', err instanceof Error ? err.message : undefined),
+                    );
+                  }}
+                >
+                  <i className="bi bi-file-earmark-excel me-1 text-success" />
+                  Excel (.xlsx)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold"
+                  onClick={() => {
+                    downloadCsvTemplate('tasks', track);
+                    toast.success('CSV template downloaded');
+                  }}
+                >
+                  <i className="bi bi-filetype-csv me-1" />
+                  CSV
+                </button>
               </div>
             </div>
 

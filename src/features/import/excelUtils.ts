@@ -128,6 +128,19 @@ function findColumnForHeader(header: string, columns: ImportColumnSpec[]): Impor
   return null;
 }
 
+function localOffsetDateIso(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function resolveTemplateValue(raw: string | undefined): string {
+  if (!raw) return '';
+  if (raw === '__TODAY__') return localOffsetDateIso(0);
+  if (raw === '__TOMORROW__') return localOffsetDateIso(1);
+  return raw;
+}
+
 /** Downloads a real 2-sheet Excel (.xlsx) template containing Data examples + Instructions sheet. */
 export async function downloadExcelTemplate(entityKey: ImportEntityKey, track: LearningTrack = 'tech'): Promise<void> {
   const XLSX = await import('xlsx');
@@ -137,7 +150,7 @@ export async function downloadExcelTemplate(entityKey: ImportEntityKey, track: L
   const headers = schema.columns.map((c) => c.header);
   const dataAoa: string[][] = [
     headers,
-    ...samples.map((row) => schema.columns.map((c) => row[c.key] ?? '')),
+    ...samples.map((row) => schema.columns.map((c) => resolveTemplateValue(row[c.key]))),
   ];
 
   const dataSheet = XLSX.utils.aoa_to_sheet(dataAoa);
@@ -182,7 +195,7 @@ export function downloadCsvTemplate(entityKey: ImportEntityKey, track: LearningT
 
   const lines: string[] = [
     schema.columns.map((c) => csvEscape(c.header)).join(','),
-    ...samples.map((row) => schema.columns.map((c) => csvEscape(row[c.key] ?? '')).join(',')),
+    ...samples.map((row) => schema.columns.map((c) => csvEscape(resolveTemplateValue(row[c.key]))).join(',')),
   ];
 
   const blob = new Blob([`\uFEFF${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8;' });
@@ -344,6 +357,68 @@ export async function parseSpreadsheetFile(file: File, entityKey: ImportEntityKe
       delete payload.end_time;
       delete payload.reminder;
       delete payload.repeat;
+    }
+
+    // Special post-transforms for Tasks (support Due Time, Reminder, Recurring, Subtasks & automatic Add to Calendar)
+    if (!rowErr && entityKey === 'tasks') {
+      const extras: string[] = [];
+      if (typeof payload.reminder === 'string' && payload.reminder.trim()) {
+        const rawRem = payload.reminder.trim();
+        if (!/^none$/i.test(rawRem)) {
+          if (/^\d+$/.test(rawRem)) {
+            const mins = Number(rawRem);
+            extras.push(
+              mins === 0
+                ? 'Reminder: At time of event'
+                : mins >= 1440 && mins % 1440 === 0
+                  ? `Reminder: ${mins / 1440} day before`
+                  : mins >= 60 && mins % 60 === 0
+                    ? `Reminder: ${mins / 60} hour before`
+                    : `Reminder: ${mins} minutes before`,
+            );
+          } else {
+            extras.push(`Reminder: ${rawRem}`);
+          }
+        }
+      }
+      if (typeof payload.recurring === 'string' && payload.recurring.trim()) {
+        const rep = payload.recurring.trim().toLowerCase();
+        if (rep.includes('daily')) extras.push('Repeat: Daily');
+        else if (rep.includes('weekly')) extras.push('Repeat: Weekly');
+        else if (rep.includes('monthly')) extras.push('Repeat: Monthly');
+      }
+      if (extras.length > 0) {
+        const baseDesc = typeof payload.description === 'string' ? payload.description.trim() : '';
+        payload.description = [baseDesc, extras.join(' · ')].filter(Boolean).join('\n\n');
+      }
+
+      if (typeof payload.due_date === 'string' && payload.due_date) {
+        payload.start_date = payload.due_date;
+        const shouldCal = payload.add_to_calendar === true || (payload.add_to_calendar !== false && typeof payload.due_time === 'string');
+        if (shouldCal) {
+          const tStr = typeof payload.due_time === 'string' ? payload.due_time : '09:00';
+          const estMins = typeof payload.estimated_minutes === 'number' && payload.estimated_minutes > 0 ? payload.estimated_minutes : 60;
+          const startObj = new Date(`${payload.due_date}T${tStr}:00`);
+          if (!Number.isNaN(startObj.getTime())) {
+            payload.calendar_start_at = startObj.toISOString();
+            payload.calendar_end_at = new Date(startObj.getTime() + estMins * 60 * 1000).toISOString();
+            payload.calendar_all_day = typeof payload.due_time !== 'string';
+            payload.add_to_calendar = true;
+          }
+        }
+      }
+
+      if (Array.isArray(payload.subtasks)) {
+        payload.subtasks = (payload.subtasks as string[])
+          .map((t) => String(t).trim())
+          .filter(Boolean)
+          .slice(0, 30)
+          .map((title) => ({ title: title.slice(0, 200) }));
+      }
+
+      delete payload.due_time;
+      delete payload.reminder;
+      delete payload.recurring;
     }
 
     if (!rowErr && entityKey === 'achievements' && typeof payload.earned_at === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.earned_at)) {
