@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
@@ -8,6 +8,7 @@ import ErrorBanner from '../../components/ui/ErrorBanner';
 import UserAvatar from '../../components/ui/UserAvatar';
 import ProjectThumb from '../../components/projects/ProjectThumb';
 import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
+import QuickCycleTaskModal from '../../components/tracker/QuickCycleTaskModal';
 import ImportButton from '../../components/import/ImportButton';
 import { downloadExcelTemplate } from '../import/excelUtils';
 import { MultiLineChart, DoughnutChart } from '../../components/charts';
@@ -28,6 +29,35 @@ interface FocusStats {
   total_minutes: number;
   session_count: number;
   break_minutes: number;
+}
+
+interface DailyCycleTracker {
+  id: string;
+  title: string;
+  item_type: 'project' | 'lesson' | 'habit';
+  color: string;
+  assigned_days: number[];
+  monthly_target: number;
+}
+
+interface DailyCycleLog {
+  tracker_id: string;
+  log_date: string;
+  completed: boolean;
+}
+
+function computeCycleStreak(trackerId: string, checkedSet: Set<string>, referenceDate: string): number {
+  let streak = 0;
+  const cursor = new Date(`${referenceDate}T12:00:00`);
+  if (!checkedSet.has(`${trackerId}:${localDateKey(cursor)}`)) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  for (let i = 0; i < 62; i += 1) {
+    if (!checkedSet.has(`${trackerId}:${localDateKey(cursor)}`)) break;
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -186,7 +216,10 @@ function TechDashboard() {
   const toast = useToast();
   const [now, setNow] = useState<Date | null>(null);
   const [windowDays, setWindowDays] = useState(7);
-  const [taskTab, setTaskTab] = useState<'today' | 'overdue' | 'done'>('today');
+  const [taskTab, setTaskTab] = useState<'today' | 'cycles' | 'overdue' | 'done'>('today');
+  const [cycleModalOpen, setCycleModalOpen] = useState(false);
+  const [cycleTrackers, setCycleTrackers] = useState<DailyCycleTracker[]>([]);
+  const [cycleChecked, setCycleChecked] = useState<Set<string>>(() => new Set());
   const taskListRef = useRef<HTMLDivElement | null>(null);
 
   const eventWindow = useMemo(() => {
@@ -214,6 +247,31 @@ function TechDashboard() {
   useEffect(() => setNow(new Date()), []);
 
   const today = localDateKey(new Date());
+  const todayDow = new Date().getDay();
+  const currentMonthKey = today.slice(0, 7);
+
+  const loadCycleTrackers = useCallback(async () => {
+    try {
+      const resp = await api.get<{ trackers: DailyCycleTracker[]; logs: DailyCycleLog[] }>('/api/tracker', {
+        month: currentMonthKey,
+      });
+      setCycleTrackers(resp?.trackers ?? []);
+      const set = new Set<string>();
+      for (const l of resp?.logs ?? []) {
+        if (l.completed) set.add(`${l.tracker_id}:${l.log_date}`);
+      }
+      setCycleChecked(set);
+    } catch {
+      /* non-fatal */
+    }
+  }, [currentMonthKey]);
+
+  useEffect(() => {
+    void loadCycleTrackers();
+    const onSync = () => void loadCycleTrackers();
+    window.addEventListener('ayuob:tracker-updated', onSync);
+    return () => window.removeEventListener('ayuob:tracker-updated', onSync);
+  }, [loadCycleTrackers]);
   const stats = summary.data?.stats ?? {};
   const daily = useMemo(() => summary.data?.productivity?.daily ?? {}, [summary.data]);
   const focusByDay = useMemo(() => focus.data?.by_day ?? {}, [focus.data]);
@@ -270,16 +328,47 @@ function TechDashboard() {
     return { remaining, overdue, completedToday };
   }, [tasks.items, today]);
 
+  // Daily Cycle tasks from Habit Tracker scheduled for today (resets automatically every new morning!)
+  const dailyCycles = useMemo(() => {
+    const scheduled = cycleTrackers
+      .filter((tr) => tr.assigned_days.includes(todayDow) || cycleChecked.has(`${tr.id}:${today}`))
+      .map((tr) => ({
+        ...tr,
+        doneToday: cycleChecked.has(`${tr.id}:${today}`),
+        streak: computeCycleStreak(tr.id, cycleChecked, today),
+      }));
+    const unchecked = scheduled.filter((c) => !c.doneToday);
+    const completed = scheduled.filter((c) => c.doneToday);
+    return { all: scheduled, unchecked, completed };
+  }, [cycleTrackers, cycleChecked, todayDow, today]);
+
+  const visibleCycleUnchecked = useMemo(() => {
+    if (taskTab === 'overdue' || taskTab === 'done') return [];
+    return dailyCycles.unchecked;
+  }, [taskTab, dailyCycles.unchecked]);
+
+  const visibleCycleCompleted = useMemo(() => {
+    if (taskTab === 'overdue') return [];
+    return dailyCycles.completed;
+  }, [taskTab, dailyCycles.completed]);
+
   const visibleUnchecked = useMemo(() => {
-    if (taskTab === 'done') return [];
+    if (taskTab === 'done' || taskTab === 'cycles') return [];
     if (taskTab === 'overdue') return taskBuckets.overdue.slice(0, 20);
-    return taskBuckets.remaining.slice(0, 20);
-  }, [taskTab, taskBuckets]);
+    // Avoid duplicating a regular task title if it's already an active Daily Cycle shown right above it
+    const cycleTitles = new Set(dailyCycles.all.map((c) => c.title.trim().toLowerCase()));
+    return taskBuckets.remaining.filter((t) => !cycleTitles.has(t.title.trim().toLowerCase())).slice(0, 20);
+  }, [taskTab, taskBuckets, dailyCycles.all]);
 
   const visibleCompleted = useMemo(() => {
-    if (taskTab === 'overdue') return [];
+    if (taskTab === 'overdue' || taskTab === 'cycles') return [];
     return taskBuckets.completedToday.slice(0, 20);
   }, [taskTab, taskBuckets]);
+
+  const totalRemainingCount = dailyCycles.unchecked.length + taskBuckets.remaining.filter(
+    (t) => !dailyCycles.all.some((c) => c.title.trim().toLowerCase() === t.title.trim().toLowerCase()),
+  ).length;
+  const totalDoneTodayCount = dailyCycles.completed.length + taskBuckets.completedToday.length;
 
   const activeProjects = useMemo(
     () => projects.items.filter((p) => !['Completed', 'Archived'].includes(p.status)).slice(0, 4),
@@ -324,6 +413,50 @@ function TechDashboard() {
     { href: '/focus', icon: 'bi-play-fill', label: 'Start Focus', className: 'qa-focus' },
     { href: '/goals/new', icon: 'bi-trophy', label: 'Set Goal', className: 'qa-goal' },
   ];
+
+  async function toggleCycleTask(cycle: DailyCycleTracker & { doneToday: boolean }) {
+    const key = `${cycle.id}:${today}`;
+    const nextDone = !cycle.doneToday;
+    setCycleChecked((prev) => {
+      const next = new Set(prev);
+      if (nextDone) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+    try {
+      await api.post(`/api/tracker/${cycle.id}/toggle`, { log_date: today, completed: nextDone });
+      window.dispatchEvent(new CustomEvent('ayuob:tracker-updated'));
+      taskListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      if (nextDone) toast.success('Daily cycle completed!', `"${cycle.title}" checked off in your Habit Tracker.`);
+      else toast.info('Daily cycle unchecked');
+    } catch (err) {
+      setCycleChecked((prev) => {
+        const next = new Set(prev);
+        if (nextDone) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+      toast.error('Could not update daily cycle', err instanceof Error ? err.message : undefined);
+    }
+  }
+
+  async function promoteTaskToCycle(task: Task) {
+    try {
+      await api.post('/api/tracker', {
+        title: task.title,
+        item_type: task.category.toLowerCase().includes('learn') ? 'lesson' : 'habit',
+        project_id: task.project_id || null,
+        assigned_days: [0, 1, 2, 3, 4, 5, 6],
+        monthly_target: 28,
+        color: '#22c55e',
+      });
+      window.dispatchEvent(new CustomEvent('ayuob:tracker-updated'));
+      await loadCycleTrackers();
+      toast.success(`"${task.title}" is now a Daily Cycle!`, 'It will appear unchecked every morning in Today’s Tasks & Habit Tracker.');
+    } catch (err) {
+      toast.error('Could not convert to daily cycle', err instanceof Error ? err.message : undefined);
+    }
+  }
 
   async function toggleTask(task: Task) {
     try {
@@ -468,19 +601,20 @@ function TechDashboard() {
               </div>
             </div>
 
-            {/* Quick Tabs: Remaining (unchecked first, checked pushed down) / Overdue / Done Today */}
+            {/* Quick Tabs: Remaining (Cycles + Tasks unchecked first, checked pushed down) / Daily Cycles / Overdue / Done Today */}
             {!tasks.loading && !tasks.error && (
               <div className="d-flex flex-wrap align-items-center gap-1 pb-2 mb-2 border-bottom border-ayuob">
                 {([
-                  ['today', `Remaining (${taskBuckets.remaining.length})`],
+                  ['today', `Remaining (${totalRemainingCount})`],
+                  ['cycles', `Cycles (${dailyCycles.all.length})`],
                   ['overdue', `Overdue (${taskBuckets.overdue.length})`],
-                  ['done', `Done Today (${taskBuckets.completedToday.length})`],
+                  ['done', `Done (${totalDoneTodayCount})`],
                 ] as const).map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
                     className={`btn btn-sm rounded-pill px-2 py-0 fw-semibold ${taskTab === key ? 'btn-primary-ayuob' : 'btn-link text-muted-ayuob text-decoration-none'}`}
-                    style={{ fontSize: '0.7rem', height: 24 }}
+                    style={{ fontSize: '0.68rem', height: 24 }}
                     onClick={() => setTaskTab(key)}
                   >
                     {label}
@@ -489,54 +623,88 @@ function TechDashboard() {
               </div>
             )}
 
-            {tasks.loading ? <LoadingSkeleton rows={5} /> : tasks.error ? <ErrorBanner error={tasks.error} onRetry={() => void tasks.reload()} /> : (visibleUnchecked.length === 0 && visibleCompleted.length === 0) ? (
+            {tasks.loading ? <LoadingSkeleton rows={5} /> : tasks.error ? <ErrorBanner error={tasks.error} onRetry={() => void tasks.reload()} /> : (visibleCycleUnchecked.length === 0 && visibleUnchecked.length === 0 && visibleCycleCompleted.length === 0 && visibleCompleted.length === 0) ? (
               <EmptyState
                 icon="bi-check2-circle"
                 title={
-                  taskTab === 'overdue'
-                    ? 'No overdue tasks'
-                    : taskTab === 'done'
-                      ? 'Nothing completed yet today'
-                      : 'All tasks completed!'
+                  taskTab === 'cycles'
+                    ? 'No daily cycle habits yet'
+                    : taskTab === 'overdue'
+                      ? 'No overdue tasks'
+                      : taskTab === 'done'
+                        ? 'Nothing completed yet today'
+                        : 'All tasks completed!'
                 }
                 message={
-                  taskTab === 'overdue'
-                    ? 'Great job — nothing is past due.'
-                    : taskTab === 'done'
-                      ? 'Check off tasks from Remaining to track today’s wins.'
-                      : 'Add a new task or import your daily plan from Excel / CSV.'
+                  taskTab === 'cycles'
+                    ? 'Add repeating daily habits like Reading Quran or Gym / Push Up — they show up fresh every morning.'
+                    : taskTab === 'overdue'
+                      ? 'Great job — nothing is past due.'
+                      : taskTab === 'done'
+                        ? 'Check off tasks from Remaining to track today’s wins.'
+                        : 'Add a task, assign a Daily Cycle, or import from Excel / CSV.'
                 }
                 action={(
                   <div className="d-flex flex-wrap justify-content-center gap-2">
-                    <a className="btn btn-accent btn-sm fw-semibold text-decoration-none" href="/tasks/new">
+                    <button
+                      type="button"
+                      className="btn btn-accent btn-sm fw-semibold"
+                      onClick={() => setCycleModalOpen(true)}
+                    >
+                      <i className="bi bi-arrow-repeat me-1" />+ Daily Cycle
+                    </button>
+                    <a className="btn btn-outline-secondary btn-sm fw-semibold text-decoration-none" href="/tasks/new">
                       <i className="bi bi-plus-lg me-1" />Create task
                     </a>
                     <ImportButton
                       entity="tasks"
                       size="sm"
-                      label="Import Tasks"
-                      onImported={() => void Promise.all([tasks.reload(), events.reload(), summary.reload()])}
+                      label="Import"
+                      onImported={() => void Promise.all([tasks.reload(), events.reload(), summary.reload(), loadCycleTrackers()])}
                     />
-                    <button
-                      type="button"
-                      className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1 fw-semibold"
-                      onClick={() => {
-                        void downloadExcelTemplate('tasks', 'tech').then(
-                          () => toast.success('Tasks Excel template downloaded', 'Fill your tasks for today and click Import Tasks.'),
-                          (err) => toast.error('Could not download template', err instanceof Error ? err.message : undefined),
-                        );
-                      }}
-                    >
-                      <i className="bi bi-file-earmark-excel text-success" />
-                      <span>Template</span>
-                    </button>
                   </div>
                 )}
               />
             ) : (
               <div className="d-flex flex-column flex-grow-1">
                 <div ref={taskListRef} className="d-flex flex-column" style={{ maxHeight: 300, overflowY: 'auto' }}>
-                  {/* Unchecked remaining tasks ALWAYS pinned to the top */}
+                  {/* 1. Unchecked Daily Cycle Tasks (from Daily Habit Tracker — resets every assigned day!) */}
+                  {visibleCycleUnchecked.map((c) => (
+                    <div className="dash-task-row d-flex align-items-center gap-2" key={`cycle-${c.id}`}>
+                      <input
+                        type="checkbox"
+                        className="form-check-input m-0 flex-shrink-0"
+                        checked={false}
+                        aria-label={`Complete daily cycle ${c.title}`}
+                        onChange={() => void toggleCycleTask(c)}
+                      />
+                      <a href="/tracker" className="flex-grow-1 min-w-0 text-decoration-none text-reset">
+                        <span className="task-title d-block small text-truncate fw-semibold">
+                          <span
+                            className="d-inline-block rounded-circle me-1"
+                            style={{ width: 7, height: 7, background: c.color, verticalAlign: 'middle' }}
+                          />
+                          {c.title}
+                        </span>
+                        <span className="d-flex align-items-center gap-2" style={{ fontSize: '0.65rem' }}>
+                          <span className="text-success fw-semibold">
+                            <i className="bi bi-arrow-repeat me-1" />Daily Cycle
+                          </span>
+                          {c.streak > 0 && (
+                            <span className="text-warning fw-semibold">🔥 {c.streak}d</span>
+                          )}
+                        </span>
+                      </a>
+                      <span
+                        className="badge rounded-pill flex-shrink-0 text-capitalize"
+                        style={{ background: 'rgba(34, 197, 94, 0.14)', color: '#15803d', fontSize: '0.63rem', fontWeight: 700 }}
+                      >
+                        {c.item_type}
+                      </span>
+                    </div>
+                  ))}
+
+                  {/* 2. Unchecked one-time Tasks ALWAYS pinned above Completed */}
                   {visibleUnchecked.map((t) => {
                     const dueStr = t.due_date ? t.due_date.slice(0, 10) : '';
                     const isOverdue = Boolean(dueStr && dueStr < today);
@@ -572,21 +740,50 @@ function TechDashboard() {
                             </span>
                           )}
                         </a>
+                        <button
+                          type="button"
+                          className="btn btn-sm p-0 border-0 text-muted-ayuob flex-shrink-0"
+                          title="Convert into a repeating Daily Cycle (Habit Tracker)"
+                          aria-label={`Make ${t.title} a daily cycle`}
+                          onClick={() => void promoteTaskToCycle(t)}
+                        >
+                          <i className="bi bi-arrow-repeat" style={{ fontSize: '0.82rem' }} />
+                        </button>
                         <span className={`priority-pill flex-shrink-0 ${priorityPill[t.priority] ?? 'priority-medium'}`}>{t.priority}</span>
                       </div>
                     );
                   })}
 
-                  {/* Completed today tasks automatically pushed down below all remaining unchecked tasks */}
-                  {visibleCompleted.length > 0 && (
+                  {/* 3. Completed today (Daily Cycles + Tasks) automatically pushed down below all unchecked items */}
+                  {(visibleCycleCompleted.length > 0 || visibleCompleted.length > 0) && (
                     <>
-                      {visibleUnchecked.length > 0 && (
+                      {(visibleCycleUnchecked.length > 0 || visibleUnchecked.length > 0) && (
                         <div className="d-flex align-items-center gap-2 px-1 pt-2 pb-1 text-muted-ayuob" style={{ fontSize: '0.68rem', fontWeight: 700 }}>
                           <i className="bi bi-check-circle-fill text-success" />
-                          <span>Completed today ({visibleCompleted.length})</span>
+                          <span>Completed today ({visibleCycleCompleted.length + visibleCompleted.length})</span>
                           <span className="flex-grow-1 border-top border-ayuob" />
                         </div>
                       )}
+                      {visibleCycleCompleted.map((c) => (
+                        <div className="dash-task-row d-flex align-items-center gap-2 is-done" key={`cycle-done-${c.id}`}>
+                          <input
+                            type="checkbox"
+                            className="form-check-input m-0 flex-shrink-0"
+                            checked
+                            aria-label={`Uncheck daily cycle ${c.title}`}
+                            onChange={() => void toggleCycleTask(c)}
+                          />
+                          <a href="/tracker" className="flex-grow-1 min-w-0 text-decoration-none text-reset">
+                            <span className="task-title d-block small text-truncate text-decoration-line-through text-muted-ayuob">
+                              {c.title}
+                            </span>
+                            <span className="d-flex align-items-center gap-2 text-muted-ayuob" style={{ fontSize: '0.65rem' }}>
+                              <span><i className="bi bi-arrow-repeat me-1" />Daily Cycle</span>
+                              {c.streak > 0 && <span>🔥 {c.streak}d</span>}
+                            </span>
+                          </a>
+                        </div>
+                      ))}
                       {visibleCompleted.map((t) => {
                         const dueStr = t.due_date ? t.due_date.slice(0, 10) : '';
                         const isToday = Boolean(dueStr && dueStr === today);
@@ -620,7 +817,14 @@ function TechDashboard() {
                     </>
                   )}
                 </div>
-                <div className="d-flex gap-2 mt-auto pt-2">
+                <div className="d-flex flex-wrap gap-2 mt-auto pt-2">
+                  <button
+                    type="button"
+                    className="btn btn-accent btn-sm px-2 py-2 fw-bold"
+                    onClick={() => setCycleModalOpen(true)}
+                  >
+                    <i className="bi bi-arrow-repeat me-1" />+ Cycle
+                  </button>
                   <a className="btn btn-outline-secondary btn-sm flex-grow-1 py-2 text-decoration-none" href="/tasks/new">
                     <i className="bi bi-plus-lg me-1" />Add task
                   </a>
@@ -628,13 +832,19 @@ function TechDashboard() {
                     entity="tasks"
                     size="sm"
                     label="Import"
-                    onImported={() => void Promise.all([tasks.reload(), events.reload(), summary.reload()])}
+                    onImported={() => void Promise.all([tasks.reload(), events.reload(), summary.reload(), loadCycleTrackers()])}
                   />
                 </div>
               </div>
             )}
           </div>
         </div>
+
+        <QuickCycleTaskModal
+          open={cycleModalOpen}
+          onClose={() => setCycleModalOpen(false)}
+          onCreated={() => void loadCycleTrackers()}
+        />
 
         <div className="col-12 col-md-6 col-xl-3">
           <div className="dash-card h-100">

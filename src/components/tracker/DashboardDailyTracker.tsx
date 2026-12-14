@@ -102,6 +102,9 @@ export default function DashboardDailyTracker() {
 
   useEffect(() => {
     void load();
+    const onSync = () => void load();
+    window.addEventListener('ayuob:tracker-updated', onSync);
+    return () => window.removeEventListener('ayuob:tracker-updated', onSync);
   }, [load]);
 
   async function toggleDay(tracker: HabitTracker, logDate: string) {
@@ -117,6 +120,7 @@ export default function DashboardDailyTracker() {
 
     try {
       await api.post(`/api/tracker/${tracker.id}/toggle`, { log_date: logDate, completed: nextCompleted });
+      window.dispatchEvent(new CustomEvent('ayuob:tracker-updated'));
       if (nextCompleted && logDate === todayIso) {
         toast.success('Great work!', `Checked off "${tracker.title}" for today.`);
       }

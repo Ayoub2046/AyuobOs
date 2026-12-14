@@ -191,6 +191,17 @@ function TaskNewPageContent() {
   const [important, setImportant] = useState(false);
   const [allowComments, setAllowComments] = useState(false);
   const [recurring, setRecurring] = useState('None');
+  const [isDailyCycle, setIsDailyCycle] = useState(false);
+  const [cycleDays, setCycleDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
+  const [cycleType, setCycleType] = useState<'habit' | 'lesson' | 'project'>('habit');
+
+  function toggleCycleDay(dayNum: number) {
+    setCycleDays((prev) =>
+      prev.includes(dayNum)
+        ? (prev.length > 1 ? prev.filter((d) => d !== dayNum) : prev)
+        : [...prev, dayNum].sort((a, b) => a - b),
+    );
+  }
 
   const [activeTemplate, setActiveTemplate] = useState<string | null>(null);
   const [showAllTemplates, setShowAllTemplates] = useState(false);
@@ -253,6 +264,53 @@ function TaskNewPageContent() {
 
     try {
       setBusy(true);
+
+      // If marked as a Daily Cycle Task, create directly in Daily Habit Tracker so it resets fresh every assigned day in Today's Tasks!
+      if (isDailyCycle) {
+        const monthlyTarget = Math.max(1, Math.min(31, Math.round((cycleDays.length / 7) * 30)));
+        await api.post('/api/tracker', {
+          title: trimmedTitle,
+          item_type: cycleType,
+          project_id: projectId || null,
+          assigned_days: cycleDays,
+          monthly_target: monthlyTarget,
+          color: cycleType === 'lesson' ? '#2563eb' : cycleType === 'project' ? '#7c3aed' : '#22c55e',
+        });
+
+        if (addToCalendar && dueDate) {
+          const startLocal = new Date(`${dueDate}T${dueTime || '09:00'}:00`);
+          const endLocal = new Date(startLocal.getTime() + 60 * 60 * 1000);
+          const calType =
+            category === 'Business' ? 'Business'
+              : category === 'Research' ? 'Research'
+                : category === 'Learning' ? 'Learning'
+                  : category === 'Academic' ? 'Academic'
+                    : 'Personal';
+          const calExtras: string[] = [];
+          if (reminder !== 'None') calExtras.push(`Reminder: ${reminder}`);
+          calExtras.push(`Repeat: ${recurring === 'Weekly' ? 'Weekly' : 'Daily'}`);
+          const calDesc = [description.trim(), calExtras.join(' · ')].filter(Boolean).join('\n\n') || null;
+          await api.post('/api/calendar', {
+            title: trimmedTitle,
+            description: calDesc,
+            type: calType,
+            start_at: startLocal.toISOString(),
+            end_at: endLocal.toISOString(),
+            all_day: !dueTime,
+            project_id: projectId || null,
+          }).catch(() => undefined);
+        }
+
+        window.dispatchEvent(new CustomEvent('ayuob:tracker-updated'));
+        window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
+        toast.success(
+          `Daily Cycle "${trimmedTitle}" created!`,
+          'It will show up fresh every assigned day in Today’s Tasks & Daily Habit Tracker.',
+        );
+        window.location.replace('/dashboard');
+        return;
+      }
+
       const created = await api.post<Task>('/api/tasks', {
         title: trimmedTitle,
         description: fullDescription,
@@ -609,11 +667,100 @@ function TaskNewPageContent() {
                       className="form-select form-select-sm rounded-pill"
                       style={{ width: 112 }}
                       value={recurring}
-                      onChange={(e) => setRecurring(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setRecurring(val);
+                        if (val === 'Daily' || val === 'Weekly') setIsDailyCycle(true);
+                        if (val === 'None') setIsDailyCycle(false);
+                      }}
                     >
                       {RECURRING.map((r) => <option key={r} value={r}>{r}</option>)}
                     </select>
                   </div>
+                </div>
+
+                {/* Daily Cycle Habit Tracker Integration */}
+                <div
+                  className="mt-3 p-3 rounded-4 border"
+                  style={{
+                    background: isDailyCycle ? 'rgba(34, 197, 94, 0.08)' : 'var(--ayuob-soft)',
+                    borderColor: isDailyCycle ? 'rgba(34, 197, 94, 0.45)' : 'var(--ayuob-border)',
+                  }}
+                >
+                  <label className="d-flex align-items-center justify-content-between gap-3 mb-0" style={{ cursor: 'pointer' }}>
+                    <div className="d-flex align-items-center gap-2 min-w-0">
+                      <span
+                        className="rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                        style={{ width: 30, height: 30, background: '#dcfce7', color: '#15803d' }}
+                      >
+                        <i className="bi bi-arrow-repeat" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="small fw-bold">Daily Cycle Task (Sync with Daily Habit Tracker)</div>
+                        <div className="text-muted-ayuob" style={{ fontSize: '0.72rem' }}>
+                          For repeating daily habits like <strong>Reading Quran</strong> or <strong>Gym / Push Up</strong> — shows fresh every assigned day in <strong>Today&apos;s Tasks</strong> and tracks your streak!
+                        </div>
+                      </div>
+                    </div>
+                    <span className="form-check form-switch m-0 flex-shrink-0">
+                      <input
+                        type="checkbox"
+                        className="form-check-input notif-switch"
+                        checked={isDailyCycle}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setIsDailyCycle(checked);
+                          if (checked && recurring === 'None') setRecurring('Daily');
+                          if (!checked) setRecurring('None');
+                        }}
+                      />
+                    </span>
+                  </label>
+
+                  {isDailyCycle && (
+                    <div className="mt-3 pt-3 border-top border-ayuob d-flex flex-column gap-2">
+                      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <span className="small fw-semibold">Repeat Days:</span>
+                        <div className="d-flex gap-2">
+                          <button type="button" className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style={{ fontSize: '0.72rem' }} onClick={() => setCycleDays([0, 1, 2, 3, 4, 5, 6])}>
+                            Every day
+                          </button>
+                          <button type="button" className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style={{ fontSize: '0.72rem' }} onClick={() => setCycleDays([1, 2, 3, 4, 5])}>
+                            Weekdays
+                          </button>
+                        </div>
+                      </div>
+                      <div className="d-flex flex-wrap gap-1">
+                        {(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const).map((lbl, idx) => (
+                          <button
+                            key={lbl}
+                            type="button"
+                            className={`filter-chip flex-grow-1 justify-content-center ${cycleDays.includes(idx) ? 'active' : ''}`}
+                            onClick={() => toggleCycleDay(idx)}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="d-flex flex-wrap align-items-center gap-2 pt-1">
+                        <span className="small fw-semibold">Cycle Type:</span>
+                        {([
+                          ['habit', 'Daily Habit'],
+                          ['lesson', 'Daily Lesson'],
+                          ['project', 'Daily Project'],
+                        ] as const).map(([key, label]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            className={`filter-chip ${cycleType === key ? 'active' : ''}`}
+                            onClick={() => setCycleType(key)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -653,6 +800,11 @@ function TaskNewPageContent() {
                   <span className="badge rounded-pill px-3 py-1 fw-semibold" style={{ background: 'rgba(124,58,237,0.12)', color: '#6d28d9' }}>
                     <i className={`bi ${categoryIcon(category)} me-1`} />{category}
                   </span>
+                  {isDailyCycle && (
+                    <span className="badge rounded-pill px-3 py-1 fw-semibold" style={{ background: '#dcfce7', color: '#15803d' }}>
+                      <i className="bi bi-arrow-repeat me-1" />Daily Cycle ({cycleDays.length === 7 ? 'Every day' : `${cycleDays.length}d/wk`})
+                    </span>
+                  )}
                 </div>
 
                 <div className="d-flex flex-column gap-2 small text-muted-ayuob pt-2 border-top border-ayuob">

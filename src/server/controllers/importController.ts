@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { getAdmin } from '../services/supabase.js';
 import { AppError, ok } from '../utils/response.js';
 import { logActivity } from '../utils/activity.js';
-import { createTracker, type TrackerItemType } from '../services/trackerStore.js';
+import { createTracker, listTrackersAndLogs, type TrackerItemType } from '../services/trackerStore.js';
 import {
   achievementCreate,
   calendarCreate,
@@ -400,6 +400,35 @@ export const importController = {
           }
           if (calInserts.length > 0) {
             await admin.from('calendar_events').insert(calInserts);
+          }
+
+          // Also sync imported Daily / Weekly recurring tasks into Daily Habit Tracker so they repeat in Today's Tasks!
+          const recurringTasks = chunk.filter((item) => {
+            const desc = String(item.dbRow.description ?? '');
+            return /(?:Repeat|Recurring):\s*(Daily|Weekly)/i.test(desc);
+          });
+          if (recurringTasks.length > 0) {
+            try {
+              const existing = await listTrackersAndLogs(userId);
+              const existingTitles = new Set(
+                [...existing.trackers, ...existing.hidden_trackers].map((tr) => tr.title.trim().toLowerCase()),
+              );
+              for (const item of recurringTasks) {
+                const title = String(item.dbRow.title ?? '').trim();
+                if (!title || existingTitles.has(title.toLowerCase())) continue;
+                existingTitles.add(title.toLowerCase());
+                await createTracker(userId, {
+                  title,
+                  item_type: String(item.dbRow.category ?? '').toLowerCase().includes('learn') ? 'lesson' : 'habit',
+                  project_id: typeof item.dbRow.project_id === 'string' ? item.dbRow.project_id : null,
+                  assigned_days: [0, 1, 2, 3, 4, 5, 6],
+                  monthly_target: 28,
+                  color: '#22c55e',
+                });
+              }
+            } catch {
+              /* non-blocking */
+            }
           }
         }
       }

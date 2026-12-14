@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import { useToast } from '../../components/ui/Toast';
 import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
+import QuickCycleTaskModal from '../../components/tracker/QuickCycleTaskModal';
 import ImportButton from '../../components/import/ImportButton';
 import { downloadExcelTemplate } from '../import/excelUtils';
 import type {
@@ -71,6 +72,9 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
 
   const [range, setRange] = useState<'week' | 'month' | 'all'>('week');
   const [taskTab, setTaskTab] = useState<'today' | 'week' | 'overdue'>('today');
+  const [cycleModalOpen, setCycleModalOpen] = useState(false);
+  const [cycleTrackers, setCycleTrackers] = useState<Array<{ id: string; title: string; item_type: 'project' | 'lesson' | 'habit'; color: string; assigned_days: number[] }>>([]);
+  const [cycleChecked, setCycleChecked] = useState<Set<string>>(() => new Set());
   const [calMonth, setCalMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -78,6 +82,32 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
   const [selectedDayKey, setSelectedDayKey] = useState(() => dateKey(new Date()));
 
   const todayKey = useMemo(() => dateKey(new Date()), []);
+  const todayDow = useMemo(() => new Date().getDay(), []);
+  const currentMonthKey = todayKey.slice(0, 7);
+
+  const loadCycles = useCallback(async () => {
+    try {
+      const resp = await api.get<{
+        trackers: Array<{ id: string; title: string; item_type: 'project' | 'lesson' | 'habit'; color: string; assigned_days: number[] }>;
+        logs: Array<{ tracker_id: string; log_date: string; completed: boolean }>;
+      }>('/api/tracker', { month: currentMonthKey });
+      setCycleTrackers(resp?.trackers ?? []);
+      const s = new Set<string>();
+      for (const l of resp?.logs ?? []) {
+        if (l.completed) s.add(`${l.tracker_id}:${l.log_date}`);
+      }
+      setCycleChecked(s);
+    } catch {
+      /* non-fatal */
+    }
+  }, [currentMonthKey]);
+
+  useEffect(() => {
+    void loadCycles();
+    const onSync = () => void loadCycles();
+    window.addEventListener('ayuob:tracker-updated', onSync);
+    return () => window.removeEventListener('ayuob:tracker-updated', onSync);
+  }, [loadCycles]);
 
   const courses = useApiList<Course>('/api/learning/courses', { page_size: 100 });
   const paths = useApiList<LearningPath>('/api/learning/paths', { page_size: 50 });
@@ -218,6 +248,40 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
   const featuredResearch = research.items[0] ?? null;
   const featuredGoal = activeGoals[0] ?? goals.items[0] ?? null;
   const latestAchievement = achievements.items[0] ?? null;
+
+  const dailyCycles = useMemo(() => {
+    const list = cycleTrackers
+      .filter((tr) => tr.assigned_days.includes(todayDow) || cycleChecked.has(`${tr.id}:${todayKey}`))
+      .map((tr) => ({ ...tr, doneToday: cycleChecked.has(`${tr.id}:${todayKey}`) }));
+    return {
+      unchecked: list.filter((c) => !c.doneToday),
+      completed: list.filter((c) => c.doneToday),
+    };
+  }, [cycleTrackers, cycleChecked, todayDow, todayKey]);
+
+  async function toggleCycle(c: { id: string; title: string; doneToday: boolean }) {
+    const key = `${c.id}:${todayKey}`;
+    const nextDone = !c.doneToday;
+    setCycleChecked((prev) => {
+      const next = new Set(prev);
+      if (nextDone) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+    try {
+      await api.post(`/api/tracker/${c.id}/toggle`, { log_date: todayKey, completed: nextDone });
+      window.dispatchEvent(new CustomEvent('ayuob:tracker-updated'));
+      if (nextDone) toast.success('Daily cycle completed!', c.title);
+    } catch (err) {
+      setCycleChecked((prev) => {
+        const next = new Set(prev);
+        if (nextDone) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+      toast.error('Could not update daily cycle', err instanceof Error ? err.message : undefined);
+    }
+  }
 
   async function toggleTask(t: Task) {
     try {
@@ -467,13 +531,31 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
             </div>
 
             <div className="d-flex flex-column gap-2 flex-grow-1 mb-3" style={{ maxHeight: 260, overflowY: 'auto' }}>
-              {displayedTasks.length === 0 && (taskTab !== 'today' || taskBuckets.completedToday.length === 0) ? (
+              {displayedTasks.length === 0 && (taskTab !== 'today' || (dailyCycles.unchecked.length === 0 && dailyCycles.completed.length === 0 && taskBuckets.completedToday.length === 0)) ? (
                 <div className="text-center text-muted-ayuob small py-4">
                   <i className="bi bi-check2-all fs-4 d-block mb-1 text-success" />
                   All caught up in this list!
                 </div>
               ) : (
                 <>
+                  {taskTab === 'today' && dailyCycles.unchecked.map((c) => (
+                    <div key={`cycle-${c.id}`} className="dash-task-row d-flex align-items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="form-check-input m-0 flex-shrink-0"
+                        checked={false}
+                        aria-label={`Complete daily cycle ${c.title}`}
+                        onChange={() => void toggleCycle(c)}
+                      />
+                      <a href="/tracker" className="task-title small fw-semibold text-reset text-decoration-none text-truncate flex-grow-1">
+                        <span className="d-inline-block rounded-circle me-1" style={{ width: 7, height: 7, background: c.color }} />
+                        {c.title}
+                      </a>
+                      <span className="badge rounded-pill flex-shrink-0" style={{ background: 'rgba(34, 197, 94, 0.14)', color: '#15803d', fontSize: '0.62rem' }}>
+                        <i className="bi bi-arrow-repeat me-1" />Daily
+                      </span>
+                    </div>
+                  ))}
                   {displayedTasks.slice(0, 12).map((t) => {
                     const prioCls = t.priority === 'Critical' || t.priority === 'High'
                       ? 'priority-high'
@@ -496,13 +578,28 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
                       </div>
                     );
                   })}
-                  {taskTab === 'today' && taskBuckets.completedToday.length > 0 && (
+                  {taskTab === 'today' && (dailyCycles.completed.length > 0 || taskBuckets.completedToday.length > 0) && (
                     <>
                       <div className="d-flex align-items-center gap-2 px-1 pt-1 text-muted-ayuob" style={{ fontSize: '0.66rem', fontWeight: 700 }}>
                         <i className="bi bi-check-circle-fill text-success" />
-                        <span>Completed today ({taskBuckets.completedToday.length})</span>
+                        <span>Completed today ({dailyCycles.completed.length + taskBuckets.completedToday.length})</span>
                         <span className="flex-grow-1 border-top border-ayuob" />
                       </div>
+                      {dailyCycles.completed.map((c) => (
+                        <div key={`cycle-done-${c.id}`} className="dash-task-row d-flex align-items-center gap-2 is-done">
+                          <input
+                            type="checkbox"
+                            className="form-check-input m-0 flex-shrink-0"
+                            checked
+                            aria-label={`Uncheck daily cycle ${c.title}`}
+                            onChange={() => void toggleCycle(c)}
+                          />
+                          <a href="/tracker" className="task-title small text-decoration-line-through text-muted-ayuob text-truncate flex-grow-1">
+                            {c.title}
+                          </a>
+                          <span className="text-muted-ayuob" style={{ fontSize: '0.62rem' }}>Daily</span>
+                        </div>
+                      ))}
                       {taskBuckets.completedToday.slice(0, 8).map((t) => (
                         <div key={t.id} className="dash-task-row d-flex align-items-center gap-2 is-done">
                           <input
@@ -524,15 +621,22 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
             </div>
 
             <div className="d-flex flex-wrap gap-2 mt-auto">
+              <button
+                type="button"
+                className="btn btn-accent btn-sm rounded-pill px-3 py-2 fw-bold"
+                onClick={() => setCycleModalOpen(true)}
+              >
+                <i className="bi bi-arrow-repeat me-1" />+ Cycle
+              </button>
               <a href="/tasks/new" className="btn btn-outline-secondary btn-sm flex-grow-1 rounded-pill py-2 fw-semibold text-decoration-none">
-                <i className="bi bi-plus-lg me-1" />Add New Task
+                <i className="bi bi-plus-lg me-1" />Add Task
               </a>
               <ImportButton
                 entity="tasks"
                 size="sm"
                 label="Import"
                 className="rounded-pill px-3"
-                onImported={() => void Promise.all([tasks.reload(), events.reload()])}
+                onImported={() => void Promise.all([tasks.reload(), events.reload(), loadCycles()])}
               />
               <button
                 type="button"
@@ -548,6 +652,11 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
                 <i className="bi bi-file-earmark-excel text-success" />
               </button>
             </div>
+            <QuickCycleTaskModal
+              open={cycleModalOpen}
+              onClose={() => setCycleModalOpen(false)}
+              onCreated={() => void loadCycles()}
+            />
           </div>
         </div>
 
