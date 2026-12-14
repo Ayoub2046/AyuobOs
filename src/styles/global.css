@@ -4247,6 +4247,192 @@ button.proj-detail-kpi:hover {
   border-color: #65c914;
 }
 
+/* ============================================================================
+   Mobile-First Responsive Daily Tracker (Phones & Small Tablets)
+   ============================================================================ */
+.habit-mobile-card {
+  border-radius: 16px;
+  padding: 13px 14px;
+  background: var(--ayuob-card);
+  border: 1px solid var(--ayuob-border);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.habit-mobile-card.is-selected {
+  border-color: #84cc16;
+  box-shadow: 0 6px 18px rgba(132, 204, 22, 0.16);
+}
+.habit-mobile-7grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.habit-mobile-day-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 2px;
+  border-radius: 11px;
+  background: var(--ayuob-soft);
+  border: 1px solid transparent;
+}
+.habit-mobile-day-tile.is-today {
+  background: rgba(163, 242, 43, 0.18);
+  border-color: rgba(101, 201, 20, 0.55);
+}
+.habit-mobile-day-dow {
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: var(--ayuob-muted);
+  line-height: 1;
+  text-transform: uppercase;
+}
+.habit-mobile-day-tile.is-today .habit-mobile-day-dow {
+  color: #15803d;
+}
+[data-bs-theme='dark'] .habit-mobile-day-tile.is-today .habit-mobile-day-dow {
+  color: #bef264;
+}
+.habit-mobile-day-num {
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.habit-mobile-check {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1.5px solid #cbd5e1;
+  background: var(--ayuob-card);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 0.92rem;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.14s ease, border-color 0.14s ease;
+}
+.habit-mobile-check:active {
+  transform: scale(0.92);
+}
+.habit-mobile-check.is-optional {
+  border-style: dashed;
+  opacity: 0.6;
+}
+.habit-mobile-check.is-checked {
+  color: #ffffff;
+  opacity: 1;
+  box-shadow: 0 3px 8px rgba(22, 163, 74, 0.28);
+}
+[data-bs-theme='dark'] .habit-mobile-check {
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.habit-mobile-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--ayuob-soft);
+}
+.habit-mobile-month-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 40px;
+  border-radius: 9px;
+  border: 1.5px solid var(--ayuob-border);
+  background: var(--ayuob-card);
+  color: var(--ayuob-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 2px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.habit-mobile-month-cell.is-today {
+  border-color: #65c914;
+  box-shadow: 0 0 0 1px rgba(101, 201, 20, 0.4);
+}
+.habit-mobile-month-cell.is-optional {
+  border-style: dashed;
+  opacity: 0.65;
+}
+.habit-mobile-month-cell.is-checked {
+  color: #ffffff;
+  opacity: 1;
+}
+
+.habit-today-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ayuob-border);
+  background: var(--ayuob-soft);
+  color: var(--ayuob-text);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.14s ease, border-color 0.14s ease;
+}
+.habit-today-pill-btn.is-done {
+  color: #ffffff;
+  border-color: transparent;
+}
+
+/* Fix full month spreadsheet table on tablets & phones so middle checkboxes stay completely visible */
+@media (max-width: 991.98px) {
+  .habit-sticky-right {
+    position: static;
+    box-shadow: none;
+  }
+}
+@media (max-width: 767.98px) {
+  .habit-sticky-left {
+    min-width: 145px;
+    max-width: 165px;
+    padding: 6px 8px !important;
+  }
+  .habit-day-th,
+  .habit-day-td {
+    min-width: 36px;
+    width: 36px;
+  }
+  .habit-cell-btn {
+    width: 28px;
+    height: 28px;
+  }
+  .habit-mobile-check {
+    width: 28px;
+    height: 28px;
+    font-size: 0.85rem;
+  }
+}
+@media (max-width: 374.98px) {
+  .habit-mobile-7grid {
+    gap: 3px;
+  }
+  .habit-mobile-check {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+  }
+  .habit-mobile-day-tile {
+    padding: 5px 1px;
+  }
+}
+
+
 
 
 

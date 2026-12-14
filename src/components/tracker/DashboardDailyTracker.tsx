@@ -246,8 +246,91 @@ export default function DashboardDailyTracker() {
         </div>
       ) : (
         <>
-          {/* Compact 7-Day Interactive Sheet */}
-          <div className="dash-tracker-table-wrap">
+          {/* Mobile Touch-First Card Layout (< 768px — zero horizontal scroll) */}
+          <div className="d-flex flex-column gap-2 d-md-none">
+            {shownTrackers.map((t) => {
+              const monthCount = monthCheckCountFor(t.id);
+              const pct = Math.min(100, Math.round((monthCount / Math.max(1, t.monthly_target)) * 100));
+              const streak = computeStreak(t.id, checkedKeys, todayIso);
+              const doneToday = checkedKeys.has(`${t.id}:${todayIso}`);
+              const href = t.project_id ? `/projects/${t.project_id}` : t.item_type === 'lesson' ? '/learning' : '/tracker';
+              const typeChip =
+                t.item_type === 'project'
+                  ? { label: 'Project', bg: '#dbeafe', color: '#1d4ed8' }
+                  : t.item_type === 'lesson'
+                    ? { label: 'Lesson', bg: '#ede9fe', color: '#6d28d9' }
+                    : { label: 'Habit', bg: '#dcfce7', color: '#15803d' };
+
+              return (
+                <div key={t.id} className="habit-mobile-card">
+                  <div className="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <div className="d-flex align-items-center gap-2 min-w-0">
+                      <span className="habit-color-dot" style={{ background: t.color }} />
+                      <a href={href} className="fw-bold small text-decoration-none text-reset text-truncate">
+                        {t.title}
+                      </a>
+                      <span
+                        className="badge rounded-pill flex-shrink-0"
+                        style={{ background: typeChip.bg, color: typeChip.color, fontSize: '0.6rem', padding: '2px 7px' }}
+                      >
+                        {typeChip.label}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className={`habit-today-pill-btn flex-shrink-0 ${doneToday ? 'is-done' : ''}`}
+                      style={doneToday ? { background: t.color } : undefined}
+                      onClick={() => void toggleDay(t, todayIso)}
+                    >
+                      <i className={`bi ${doneToday ? 'bi-check-lg' : 'bi-circle'}`} />
+                      <span>{doneToday ? 'Done' : 'Today'}</span>
+                    </button>
+                  </div>
+
+                  {/* 7 equal-width day tiles fitting 100% phone width */}
+                  <div className="habit-mobile-7grid mb-2">
+                    {last7Days.map((d) => {
+                      const checked = checkedKeys.has(`${t.id}:${d.date}`);
+                      const isScheduled = t.assigned_days.includes(d.dow);
+                      return (
+                        <div key={d.date} className={`habit-mobile-day-tile ${d.isToday ? 'is-today' : ''}`}>
+                          <span className="habit-mobile-day-dow">{d.isToday ? 'NOW' : DOW_SHORT[d.dow].slice(0, 2)}</span>
+                          <span className="habit-mobile-day-num">{d.dayNum}</span>
+                          <button
+                            type="button"
+                            className={`habit-mobile-check ${checked ? 'is-checked' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
+                            style={checked ? { background: t.color, borderColor: t.color } : undefined}
+                            aria-pressed={checked}
+                            aria-label={`${t.title} on ${d.date}`}
+                            onClick={() => void toggleDay(t, d.date)}
+                          >
+                            {checked && <i className="bi bi-check-lg" />}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Bottom progress + streak */}
+                  <div className="d-flex align-items-center gap-2">
+                    <div className="progress flex-grow-1" style={{ height: 5 }}>
+                      <div className="progress-bar" style={{ width: `${pct}%`, background: t.color }} />
+                    </div>
+                    <span className="fw-bold" style={{ fontSize: '0.7rem' }}>{monthCount}/{t.monthly_target}</span>
+                    <span className="text-muted-ayuob" style={{ fontSize: '0.68rem' }}>{pct}%</span>
+                    {streak > 0 && (
+                      <span style={{ color: '#ea580c', fontWeight: 700, fontSize: '0.7rem' }}>
+                        <i className="bi bi-fire" />{streak}d
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop & Tablet 7-Day Interactive Sheet (>= 768px) */}
+          <div className="dash-tracker-table-wrap d-none d-md-block">
             <table className="dash-tracker-table">
               <thead>
                 <tr>

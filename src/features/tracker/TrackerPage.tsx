@@ -107,6 +107,9 @@ function TrackerPageContent() {
   const monthDays = useMemo(() => getDaysInMonth(cursor.getFullYear(), cursor.getMonth()), [cursor]);
 
   const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
+  const [mobileDisplay, setMobileDisplay] = useState<'cards' | 'sheet'>('cards');
+  const [mobileWeekIdx, setMobileWeekIdx] = useState(0);
+  const [expandedMonthIds, setExpandedMonthIds] = useState<Record<string, boolean>>({});
   const [typeFilter, setTypeFilter] = useState<'all' | TrackerItemType>('all');
   const [search, setSearch] = useState('');
 
@@ -180,6 +183,23 @@ function TrackerPageContent() {
       }
     }
   }, [projects.items]);
+
+  const monthWeeks = useMemo(() => {
+    const chunks: Array<Array<{ date: string; dayNum: number; dow: number }>> = [];
+    for (let i = 0; i < monthDays.length; i += 7) {
+      chunks.push(monthDays.slice(i, i + 7));
+    }
+    return chunks;
+  }, [monthDays]);
+
+  // Auto-select the week containing today whenever the user switches months
+  useEffect(() => {
+    const todayIdx = monthDays.findIndex((d) => d.date === todayIso);
+    setMobileWeekIdx(todayIdx >= 0 ? Math.floor(todayIdx / 7) : 0);
+  }, [monthKey, monthDays, todayIso]);
+
+  const activeMobileWeek = monthWeeks[Math.min(mobileWeekIdx, Math.max(0, monthWeeks.length - 1))] ?? monthDays.slice(0, 7);
+  const isCurrentMonth = monthKey === getMonthKey(new Date());
 
   const visibleDays = useMemo(() => {
     if (viewMode === 'month') return monthDays;
@@ -467,7 +487,8 @@ function TrackerPageContent() {
         </div>
 
         <div className="d-flex flex-wrap align-items-center gap-2">
-          <div className="view-switcher" role="group" aria-label="Tracker view">
+          {/* Desktop switcher */}
+          <div className="view-switcher d-none d-md-inline-flex" role="group" aria-label="Tracker view">
             <button
               type="button"
               className={`view-switcher-btn ${viewMode === 'month' ? 'active' : ''}`}
@@ -483,6 +504,26 @@ function TrackerPageContent() {
             >
               <i className="bi bi-calendar-week" />
               <span>Week</span>
+            </button>
+          </div>
+
+          {/* Mobile switcher: Native Cards (default) vs Full Sheet */}
+          <div className="view-switcher d-inline-flex d-md-none" role="group" aria-label="Mobile tracker layout">
+            <button
+              type="button"
+              className={`view-switcher-btn ${mobileDisplay === 'cards' ? 'active' : ''}`}
+              onClick={() => setMobileDisplay('cards')}
+            >
+              <i className="bi bi-view-stacked" />
+              <span>Cards</span>
+            </button>
+            <button
+              type="button"
+              className={`view-switcher-btn ${mobileDisplay === 'sheet' ? 'active' : ''}`}
+              onClick={() => setMobileDisplay('sheet')}
+            >
+              <i className="bi bi-table" />
+              <span>Sheet</span>
             </button>
           </div>
 
@@ -678,8 +719,213 @@ function TrackerPageContent() {
             </div>
           </div>
         ) : (
-          <div className="habit-sheet-wrap">
-            <table className="habit-sheet-table">
+          <>
+            {/* MOBILE NATIVE CARDS VIEW (< 768px when Cards mode is active) */}
+            {mobileDisplay === 'cards' && (
+              <div className="d-md-none">
+                {/* Week navigator strip for quick thumb paging across Days 1–31 */}
+                <div
+                  className="d-flex align-items-center justify-content-between gap-2 px-3 py-2 rounded-3 mb-3"
+                  style={{ background: 'var(--ayuob-soft)', border: '1px solid var(--ayuob-border)' }}
+                >
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary rounded-3 py-1 px-2"
+                    disabled={mobileWeekIdx <= 0}
+                    onClick={() => setMobileWeekIdx((i) => Math.max(0, i - 1))}
+                    aria-label="Previous days"
+                  >
+                    <i className="bi bi-chevron-left" />
+                  </button>
+                  <div className="small fw-bold text-center">
+                    Days {activeMobileWeek[0]?.dayNum ?? 1}–{activeMobileWeek[activeMobileWeek.length - 1]?.dayNum ?? 7} · {monthLabel.split(' ')[0]}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary rounded-3 py-1 px-2"
+                    disabled={mobileWeekIdx >= monthWeeks.length - 1}
+                    onClick={() => setMobileWeekIdx((i) => Math.min(monthWeeks.length - 1, i + 1))}
+                    aria-label="Next days"
+                  >
+                    <i className="bi bi-chevron-right" />
+                  </button>
+                </div>
+
+                <div className="d-flex flex-column gap-3">
+                  {visibleTrackers.map((t) => {
+                    const doneCount = monthDays.reduce((acc, d) => acc + (checkedKeys.has(`${t.id}:${d.date}`) ? 1 : 0), 0);
+                    const pct = Math.min(100, Math.round((doneCount / Math.max(1, t.monthly_target)) * 100));
+                    const streak = computeStreak(t.id, checkedKeys, todayIso);
+                    const doneToday = checkedKeys.has(`${t.id}:${todayIso}`);
+                    const isExpanded = Boolean(expandedMonthIds[t.id]);
+                    const href = t.project_id ? `/projects/${t.project_id}` : t.item_type === 'lesson' ? '/learning' : null;
+                    const typeBadge =
+                      t.item_type === 'project'
+                        ? { label: 'Project', bg: '#dbeafe', color: '#1d4ed8' }
+                        : t.item_type === 'lesson'
+                          ? { label: 'Lesson', bg: '#ede9fe', color: '#6d28d9' }
+                          : { label: 'Habit', bg: '#dcfce7', color: '#15803d' };
+                    const leadingBlanks = monthDays[0]?.dow ?? 0;
+
+                    return (
+                      <div key={t.id} className={`habit-mobile-card ${selection.isSelected(t.id) ? 'is-selected' : ''}`}>
+                        {/* Top Header Row */}
+                        <div className="d-flex align-items-start gap-2 mb-2">
+                          <input
+                            type="checkbox"
+                            className="form-check-input mt-1 flex-shrink-0"
+                            checked={selection.isSelected(t.id)}
+                            onChange={() => selection.toggle(t.id)}
+                            aria-label={`Select ${t.title}`}
+                          />
+                          <span className="habit-color-dot mt-2" style={{ background: t.color }} />
+                          <div className="flex-grow-1 min-w-0">
+                            {href ? (
+                              <a href={href} className="fw-bold text-decoration-none text-reset d-block" style={{ fontSize: '0.92rem', lineHeight: 1.25 }}>
+                                {t.title}
+                              </a>
+                            ) : (
+                              <div className="fw-bold" style={{ fontSize: '0.92rem', lineHeight: 1.25 }}>{t.title}</div>
+                            )}
+                            <div className="d-flex flex-wrap align-items-center gap-1 mt-1">
+                              <span
+                                className="badge rounded-pill"
+                                style={{ background: typeBadge.bg, color: typeBadge.color, fontSize: '0.62rem', padding: '2px 7px' }}
+                              >
+                                {typeBadge.label}
+                              </span>
+                              <span className="text-muted-ayuob" style={{ fontSize: '0.68rem' }}>
+                                {formatAssignedSummary(t.assigned_days)}
+                                {t.only_month ? ` · Only ${monthLabel.split(' ')[0]}` : ''}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="d-inline-flex align-items-center gap-1 flex-shrink-0">
+                            <button
+                              type="button"
+                              className="btn btn-sm p-1 border-0 text-muted-ayuob"
+                              aria-label={`Edit ${t.title}`}
+                              onClick={() => openEditModal(t)}
+                            >
+                              <i className="bi bi-pencil" />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm p-1 border-0 text-danger"
+                              aria-label={`Remove ${t.title}`}
+                              onClick={() => setDeleteTarget(t)}
+                            >
+                              <i className="bi bi-trash3" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Quick Today CTA + Monthly Progress Summary */}
+                        <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                          <div className="d-flex align-items-center gap-2 small">
+                            <span className="fw-bold">{doneCount}/{t.monthly_target} days</span>
+                            <span className="text-muted-ayuob fw-semibold">({pct}%)</span>
+                            {streak > 0 && (
+                              <span style={{ color: '#ea580c', fontWeight: 700 }}>
+                                <i className="bi bi-fire" />{streak}d
+                              </span>
+                            )}
+                          </div>
+                          {isCurrentMonth && (
+                            <button
+                              type="button"
+                              className={`habit-today-pill-btn ${doneToday ? 'is-done' : ''}`}
+                              style={doneToday ? { background: t.color } : undefined}
+                              onClick={() => void toggleCell(t.id, todayIso)}
+                            >
+                              <i className={`bi ${doneToday ? 'bi-check-lg' : 'bi-plus-lg'}`} />
+                              <span>{doneToday ? 'Done Today' : 'Check Today'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="progress mb-3" style={{ height: 6 }}>
+                          <div className="progress-bar" style={{ width: `${pct}%`, background: t.color }} />
+                        </div>
+
+                        {/* 7-Day Tap Grid (Fits 100% phone width!) */}
+                        {!isExpanded ? (
+                          <div className="habit-mobile-7grid">
+                            {activeMobileWeek.map((d) => {
+                              const checked = checkedKeys.has(`${t.id}:${d.date}`);
+                              const isScheduled = t.assigned_days.includes(d.dow);
+                              const isToday = d.date === todayIso;
+                              return (
+                                <div key={d.date} className={`habit-mobile-day-tile ${isToday ? 'is-today' : ''}`}>
+                                  <span className="habit-mobile-day-dow">{DAY_SHORT[d.dow]}</span>
+                                  <span className="habit-mobile-day-num">{d.dayNum}</span>
+                                  <button
+                                    type="button"
+                                    className={`habit-mobile-check ${checked ? 'is-checked' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
+                                    style={checked ? { background: t.color, borderColor: t.color } : undefined}
+                                    aria-pressed={checked}
+                                    aria-label={`${t.title} on ${d.date}`}
+                                    onClick={() => void toggleCell(t.id, d.date)}
+                                  >
+                                    {checked && <i className="bi bi-check-lg" />}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          /* Full 1–31 Calendar Checkbox Grid inside the card (zero horizontal scroll!) */
+                          <div className="habit-mobile-month-grid">
+                            {DAY_SHORT.map((lbl, idx) => (
+                              <div key={idx} className="text-center text-muted-ayuob fw-bold" style={{ fontSize: '0.62rem' }}>
+                                {lbl}
+                              </div>
+                            ))}
+                            {Array.from({ length: leadingBlanks }).map((_, i) => (
+                              <div key={`blank-${i}`} />
+                            ))}
+                            {monthDays.map((d) => {
+                              const checked = checkedKeys.has(`${t.id}:${d.date}`);
+                              const isScheduled = t.assigned_days.includes(d.dow);
+                              const isToday = d.date === todayIso;
+                              return (
+                                <button
+                                  key={d.date}
+                                  type="button"
+                                  className={`habit-mobile-month-cell ${checked ? 'is-checked' : isScheduled ? '' : 'is-optional'} ${isToday ? 'is-today' : ''}`}
+                                  style={checked ? { background: t.color, borderColor: t.color } : undefined}
+                                  aria-pressed={checked}
+                                  onClick={() => void toggleCell(t.id, d.date)}
+                                >
+                                  <span>{d.dayNum}</span>
+                                  {checked && <i className="bi bi-check-lg" style={{ fontSize: '0.65rem', lineHeight: 1 }} />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div className="text-center mt-2 pt-2 border-top border-ayuob">
+                          <button
+                            type="button"
+                            className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
+                            style={{ fontSize: '0.74rem', color: '#4d7c0f' }}
+                            onClick={() => setExpandedMonthIds((prev) => ({ ...prev, [t.id]: !prev[t.id] }))}
+                          >
+                            <i className={`bi ${isExpanded ? 'bi-chevron-up' : 'bi-calendar3'} me-1`} />
+                            {isExpanded ? 'Show 7-day strip' : `Show all ${monthDays.length} days of ${monthLabel.split(' ')[0]}`}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* DESKTOP & TABLET FULL SPREADSHEET (also accessible on mobile if user clicks "Sheet") */}
+            <div className={`habit-sheet-wrap ${mobileDisplay === 'cards' ? 'd-none d-md-block' : ''}`}>
+              <table className="habit-sheet-table">
               <thead>
                 <tr>
                   <th className="habit-sticky-left">
@@ -841,6 +1087,7 @@ function TrackerPageContent() {
               </tfoot>
             </table>
           </div>
+          </>
         )}
       </div>
 
