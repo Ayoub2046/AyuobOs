@@ -16,6 +16,10 @@ export interface HabitTrackerRecord {
   /** 0 = Sun, 1 = Mon ... 6 = Sat */
   assigned_days: number[];
   monthly_target: number;
+  /** Months (YYYY-MM) where the user removed this tracker without deleting other months. */
+  excluded_months: string[];
+  /** If set (YYYY-MM), this tracker only belongs to that specific month. */
+  only_month: string | null;
   active: boolean;
   created_at: string;
   updated_at: string;
@@ -33,6 +37,7 @@ export interface HabitTrackerLogRecord {
 
 const FALLBACK_TRACKER_ACTION = 'ayuob_tracker_item';
 const FALLBACK_LOG_ACTION = 'ayuob_tracker_log';
+const MONTH_RE = /^\d{4}-\d{2}$/;
 
 let dedicatedTablesReady: boolean | null = null;
 
@@ -60,10 +65,24 @@ async function hasDedicatedTables(): Promise<boolean> {
   return false;
 }
 
+function monthDateBounds(monthKey: string): { startDate: string; endDate: string } {
+  const [y, m] = monthKey.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {
+    startDate: `${monthKey}-01`,
+    endDate: `${monthKey}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
 function normalizeTracker(row: Record<string, unknown>, idOverride?: string, createdAtOverride?: string): HabitTrackerRecord {
   const rawDays = Array.isArray(row.assigned_days)
     ? (row.assigned_days as unknown[]).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
     : [0, 1, 2, 3, 4, 5, 6];
+  const rawExcluded = Array.isArray(row.excluded_months)
+    ? (row.excluded_months as unknown[]).map(String).filter((m) => MONTH_RE.test(m))
+    : [];
+  const rawOnly = typeof row.only_month === 'string' && MONTH_RE.test(row.only_month) ? row.only_month : null;
+
   return {
     id: idOverride ?? String(row.id),
     user_id: String(row.user_id),
@@ -75,22 +94,39 @@ function normalizeTracker(row: Record<string, unknown>, idOverride?: string, cre
     color: typeof row.color === 'string' && row.color ? row.color : '#22c55e',
     assigned_days: rawDays.length ? [...new Set(rawDays)].sort((a, b) => a - b) : [0, 1, 2, 3, 4, 5, 6],
     monthly_target: Math.min(31, Math.max(1, Number(row.monthly_target) || 20)),
+    excluded_months: [...new Set(rawExcluded)].sort(),
+    only_month: rawOnly,
     active: row.active !== false,
     created_at: createdAtOverride ?? String(row.created_at ?? new Date().toISOString()),
     updated_at: String(row.updated_at ?? createdAtOverride ?? new Date().toISOString()),
   };
 }
 
+function partitionTrackersForMonth(
+  allTrackers: HabitTrackerRecord[],
+  targetMonth: string,
+): { trackers: HabitTrackerRecord[]; hiddenTrackers: HabitTrackerRecord[] } {
+  const trackers: HabitTrackerRecord[] = [];
+  const hiddenTrackers: HabitTrackerRecord[] = [];
+
+  for (const t of allTrackers) {
+    if (t.only_month && t.only_month !== targetMonth) continue;
+    if (t.excluded_months.includes(targetMonth)) {
+      hiddenTrackers.push(t);
+    } else {
+      trackers.push(t);
+    }
+  }
+  return { trackers, hiddenTrackers };
+}
+
 export async function listTrackersAndLogs(
   userId: string,
   month?: string, // YYYY-MM
-): Promise<{ trackers: HabitTrackerRecord[]; logs: HabitTrackerLogRecord[] }> {
+): Promise<{ trackers: HabitTrackerRecord[]; hidden_trackers: HabitTrackerRecord[]; logs: HabitTrackerLogRecord[] }> {
   const db = getAdmin();
-  const targetMonth = month && /^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7);
-  const startDate = `${targetMonth}-01`;
-  const [y, m] = targetMonth.split('-').map(Number);
-  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const endDate = `${targetMonth}-${String(lastDay).padStart(2, '0')}`;
+  const targetMonth = month && MONTH_RE.test(month) ? month : new Date().toISOString().slice(0, 7);
+  const { startDate, endDate } = monthDateBounds(targetMonth);
 
   if (await hasDedicatedTables()) {
     const [tRes, lRes] = await Promise.all([
@@ -104,8 +140,11 @@ export async function listTrackersAndLogs(
     ]);
     if (tRes.error) throw new AppError(tRes.error.message, 500, 'DATABASE_ERROR');
     if (lRes.error) throw new AppError(lRes.error.message, 500, 'DATABASE_ERROR');
+    const all = (tRes.data ?? []).map((r) => normalizeTracker(r as Record<string, unknown>));
+    const { trackers, hiddenTrackers } = partitionTrackersForMonth(all, targetMonth);
     return {
-      trackers: (tRes.data ?? []).map((r) => normalizeTracker(r as Record<string, unknown>)),
+      trackers,
+      hidden_trackers: hiddenTrackers,
       logs: (lRes.data ?? []) as HabitTrackerLogRecord[],
     };
   }
@@ -128,10 +167,11 @@ export async function listTrackersAndLogs(
   if (tFb.error) throw new AppError(tFb.error.message, 500, 'DATABASE_ERROR');
   if (lFb.error) throw new AppError(lFb.error.message, 500, 'DATABASE_ERROR');
 
-  const trackers = (tFb.data ?? []).map((row) => {
+  const all = (tFb.data ?? []).map((row) => {
     const md = (row.metadata as Record<string, unknown>) ?? {};
     return normalizeTracker({ ...md, user_id: row.user_id }, String(row.id), String(row.created_at));
   });
+  const { trackers, hiddenTrackers } = partitionTrackersForMonth(all, targetMonth);
 
   const logs: HabitTrackerLogRecord[] = [];
   for (const row of lFb.data ?? []) {
@@ -149,7 +189,7 @@ export async function listTrackersAndLogs(
     });
   }
 
-  return { trackers, logs };
+  return { trackers, hidden_trackers: hiddenTrackers, logs };
 }
 
 export async function createTracker(
@@ -163,6 +203,7 @@ export async function createTracker(
     color?: string;
     assigned_days?: number[];
     monthly_target?: number;
+    only_month?: string | null;
   },
 ): Promise<HabitTrackerRecord> {
   const db = getAdmin();
@@ -176,6 +217,8 @@ export async function createTracker(
     color: input.color || '#22c55e',
     assigned_days: input.assigned_days?.length ? [...new Set(input.assigned_days)].sort((a, b) => a - b) : [0, 1, 2, 3, 4, 5, 6],
     monthly_target: Math.min(31, Math.max(1, input.monthly_target ?? 20)),
+    excluded_months: [] as string[],
+    only_month: input.only_month && MONTH_RE.test(input.only_month) ? input.only_month : null,
     active: true,
   };
 
@@ -214,6 +257,8 @@ export async function updateTracker(
     color: string;
     assigned_days: number[];
     monthly_target: number;
+    excluded_months: string[];
+    only_month: string | null;
     active: boolean;
   }>,
 ): Promise<HabitTrackerRecord> {
@@ -257,7 +302,85 @@ export async function updateTracker(
   return normalizeTracker({ ...(data.metadata as Record<string, unknown>), user_id: userId }, String(data.id), String(data.created_at));
 }
 
-export async function deleteTracker(id: string, userId: string): Promise<void> {
+async function getSingleTracker(id: string, userId: string): Promise<HabitTrackerRecord> {
+  const db = getAdmin();
+  if (await hasDedicatedTables()) {
+    const { data, error } = await db
+      .from('habit_trackers')
+      .select('*')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
+    if (!data) notFound('Tracker not found');
+    return normalizeTracker(data as Record<string, unknown>);
+  }
+
+  const { data, error } = await db
+    .from('activity_logs')
+    .select('*')
+    .eq('id', id)
+    .eq('user_id', userId)
+    .eq('action', FALLBACK_TRACKER_ACTION)
+    .maybeSingle();
+  if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
+  if (!data) notFound('Tracker not found');
+  return normalizeTracker({ ...((data.metadata as Record<string, unknown>) ?? {}), user_id: userId }, String(data.id), String(data.created_at));
+}
+
+async function deleteTrackerLogsForMonth(trackerId: string, userId: string, monthKey: string): Promise<void> {
+  const db = getAdmin();
+  const { startDate, endDate } = monthDateBounds(monthKey);
+
+  if (await hasDedicatedTables()) {
+    await db
+      .from('habit_tracker_logs')
+      .delete()
+      .eq('tracker_id', trackerId)
+      .eq('user_id', userId)
+      .gte('log_date', startDate)
+      .lte('log_date', endDate);
+    return;
+  }
+
+  const { data: logs } = await db
+    .from('activity_logs')
+    .select('id, metadata')
+    .eq('user_id', userId)
+    .eq('action', FALLBACK_LOG_ACTION)
+    .eq('entity_id', trackerId);
+
+  const idsToDelete = (logs ?? [])
+    .filter((r) => {
+      const d = String((r.metadata as Record<string, unknown>)?.log_date ?? '');
+      return d >= startDate && d <= endDate;
+    })
+    .map((r) => String(r.id));
+
+  if (idsToDelete.length) {
+    await db.from('activity_logs').delete().in('id', idsToDelete).eq('user_id', userId);
+  }
+}
+
+/**
+ * Deletes a tracker.
+ * - When `month` (YYYY-MM) is provided: removes the tracker ONLY from that month (clearing only that month's check-ins)
+ *   while keeping all other months (e.g., Dec) intact. If the tracker was single-month (`only_month === month`), deletes it outright.
+ * - When `month` is omitted: deletes the tracker and all its check-in logs across every month.
+ */
+export async function deleteTracker(id: string, userId: string, month?: string): Promise<{ scope: 'month' | 'all' }> {
+  if (month && MONTH_RE.test(month)) {
+    const existing = await getSingleTracker(id, userId);
+    if (existing.only_month === month) {
+      await deleteTracker(id, userId);
+      return { scope: 'month' };
+    }
+    const nextExcluded = [...new Set([...existing.excluded_months, month])].sort();
+    await updateTracker(id, userId, { excluded_months: nextExcluded });
+    await deleteTrackerLogsForMonth(id, userId, month);
+    return { scope: 'month' };
+  }
+
   const db = getAdmin();
   if (await hasDedicatedTables()) {
     const { data, error } = await db
@@ -269,10 +392,9 @@ export async function deleteTracker(id: string, userId: string): Promise<void> {
       .maybeSingle();
     if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
     if (!data) notFound('Tracker not found');
-    return;
+    return { scope: 'all' };
   }
 
-  // Delete logs linked to this tracker, then tracker itself
   await db.from('activity_logs').delete().eq('user_id', userId).eq('action', FALLBACK_LOG_ACTION).eq('entity_id', id);
   const { data, error } = await db
     .from('activity_logs')
@@ -284,6 +406,17 @@ export async function deleteTracker(id: string, userId: string): Promise<void> {
     .maybeSingle();
   if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
   if (!data) notFound('Tracker not found');
+  return { scope: 'all' };
+}
+
+/** Restores a previously month-removed tracker back into `month` (YYYY-MM). */
+export async function restoreTrackerForMonth(id: string, userId: string, month: string): Promise<HabitTrackerRecord> {
+  if (!MONTH_RE.test(month)) {
+    throw new AppError('Invalid month format (expected YYYY-MM)', 400, 'VALIDATION_ERROR');
+  }
+  const existing = await getSingleTracker(id, userId);
+  const nextExcluded = existing.excluded_months.filter((m) => m !== month);
+  return updateTracker(id, userId, { excluded_months: nextExcluded });
 }
 
 export async function toggleTrackerDay(

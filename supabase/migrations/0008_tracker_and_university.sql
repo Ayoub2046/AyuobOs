@@ -11,6 +11,8 @@ create table if not exists public.habit_trackers (
   color text not null default '#22c55e',
   assigned_days integer[] not null default '{0,1,2,3,4,5,6}',
   monthly_target integer not null default 20 check (monthly_target >= 1 and monthly_target <= 31),
+  excluded_months text[] not null default '{}',
+  only_month text,
   active boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

@@ -9,4 +9,5 @@ trackerRouter.post('/', asyncHandler(trackerController.create));
 trackerRouter.post('/bulk-delete', asyncHandler(trackerController.bulkDelete));
 trackerRouter.patch('/:id', asyncHandler(trackerController.update));
 trackerRouter.delete('/:id', asyncHandler(trackerController.remove));
+trackerRouter.post('/:id/restore-month', asyncHandler(trackerController.restoreMonth));
 trackerRouter.post('/:id/toggle', asyncHandler(trackerController.toggle));

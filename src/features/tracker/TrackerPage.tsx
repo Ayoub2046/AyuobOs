@@ -9,7 +9,6 @@ import ErrorBanner from '../../components/ui/ErrorBanner';
 import Modal from '../../components/ui/Modal';
 import PastelStatCard from '../../components/ui/PastelStatCard';
 import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
 
 type TrackerItemType = 'project' | 'lesson' | 'habit';
@@ -24,6 +23,8 @@ interface HabitTracker {
   color: string;
   assigned_days: number[];
   monthly_target: number;
+  excluded_months?: string[];
+  only_month?: string | null;
   active: boolean;
 }
 
@@ -36,6 +37,7 @@ interface HabitTrackerLog {
 
 interface TrackerResponse {
   trackers: HabitTracker[];
+  hidden_trackers?: HabitTracker[];
   logs: HabitTrackerLog[];
 }
 
@@ -109,6 +111,9 @@ function TrackerPageContent() {
   const [search, setSearch] = useState('');
 
   const [trackers, setTrackers] = useState<HabitTracker[]>([]);
+  const [hiddenTrackers, setHiddenTrackers] = useState<HabitTracker[]>([]);
+  const [showHiddenDrawer, setShowHiddenDrawer] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<HabitTracker | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +135,7 @@ function TrackerPageContent() {
   const [formDays, setFormDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
   const [formTarget, setFormTarget] = useState<number>(20);
   const [formColor, setFormColor] = useState<string>(COLOR_PALETTE[0]);
+  const [formOnlyThisMonth, setFormOnlyThisMonth] = useState<boolean>(false);
 
   const loadMonth = useCallback(async () => {
     try {
@@ -137,6 +143,7 @@ function TrackerPageContent() {
       setError(null);
       const data = await api.get<TrackerResponse>('/api/tracker', { month: monthKey });
       setTrackers(data.trackers ?? []);
+      setHiddenTrackers(data.hidden_trackers ?? []);
       const nextSet = new Set<string>();
       for (const log of data.logs ?? []) {
         if (log.completed) nextSet.add(`${log.tracker_id}:${log.log_date}`);
@@ -232,6 +239,7 @@ function TrackerPageContent() {
     setFormDays([0, 1, 2, 3, 4, 5, 6]);
     setFormTarget(Math.min(monthDays.length, 20));
     setFormColor(defaultType === 'lesson' ? '#2563eb' : defaultType === 'habit' ? '#7c3aed' : '#22c55e');
+    setFormOnlyThisMonth(false);
     setModalOpen(true);
   }
 
@@ -245,6 +253,7 @@ function TrackerPageContent() {
     setFormDays(t.assigned_days);
     setFormTarget(t.monthly_target);
     setFormColor(t.color);
+    setFormOnlyThisMonth(Boolean(t.only_month));
     setModalOpen(true);
   }
 
@@ -282,6 +291,7 @@ function TrackerPageContent() {
         color: formColor,
         assigned_days: formDays,
         monthly_target: Math.min(31, Math.max(1, Number(formTarget) || 20)),
+        only_month: formOnlyThisMonth ? monthKey : null,
       };
       if (editingId) {
         await api.patch(`/api/tracker/${editingId}`, payload);
@@ -300,7 +310,9 @@ function TrackerPageContent() {
   }
 
   async function quickAddActiveProjects() {
-    const existingProjectIds = new Set(trackers.map((t) => t.project_id).filter(Boolean));
+    const existingProjectIds = new Set(
+      [...trackers, ...hiddenTrackers].map((t) => t.project_id).filter(Boolean),
+    );
     const candidates = projects.items.filter(
       (p) => !existingProjectIds.has(p.id) && !['Completed', 'Archived'].includes(p.status),
     );
@@ -358,13 +370,54 @@ function TrackerPageContent() {
     }
   }
 
+  async function confirmRemoveSingle(scope: 'month' | 'all') {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    try {
+      setBusy(true);
+      const url = scope === 'month' ? `/api/tracker/${target.id}?month=${monthKey}` : `/api/tracker/${target.id}`;
+      await api.del(url);
+      setDeleteTarget(null);
+      await loadMonth();
+      toast.success(
+        scope === 'month' ? `Removed from ${monthLabel}` : 'Deleted from all months',
+        scope === 'month'
+          ? `"${target.title}" remains active in all other months.`
+          : `"${target.title}" was deleted from every month.`,
+      );
+    } catch (err) {
+      toast.error('Could not remove tracker', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function restoreHiddenTracker(t: HabitTracker) {
+    try {
+      setBusy(true);
+      await api.post(`/api/tracker/${t.id}/restore-month`, { month: monthKey });
+      toast.success(`Restored to ${monthLabel}`, t.title);
+      await loadMonth();
+    } catch (err) {
+      toast.error('Could not restore tracker', err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function deleteSelectedTrackers() {
     if (selection.count === 0) return;
     try {
       setBulkBusy(true);
-      const res = await api.post<{ deleted: number }>('/api/tracker/bulk-delete', { ids: selection.selectedIds });
+      const res = await api.post<{ deleted: number }>('/api/tracker/bulk-delete', {
+        ids: selection.selectedIds,
+        month: monthKey,
+      });
       selection.clear();
-      toast.success(`Removed ${res.deleted} tracker${res.deleted === 1 ? '' : 's'}`);
+      toast.success(
+        `Removed ${res.deleted} tracker${res.deleted === 1 ? '' : 's'} from ${monthLabel}`,
+        'Other months were kept untouched.',
+      );
       await loadMonth();
     } catch (err) {
       toast.error('Could not delete selected trackers', err instanceof Error ? err.message : undefined);
@@ -379,9 +432,9 @@ function TrackerPageContent() {
 
   const monthLabel = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const untrackedActiveProjectsCount = useMemo(() => {
-    const trackedIds = new Set(trackers.map((t) => t.project_id).filter(Boolean));
+    const trackedIds = new Set([...trackers, ...hiddenTrackers].map((t) => t.project_id).filter(Boolean));
     return projects.items.filter((p) => !trackedIds.has(p.id) && !['Completed', 'Archived'].includes(p.status)).length;
-  }, [projects.items, trackers]);
+  }, [projects.items, trackers, hiddenTrackers]);
 
   return (
     <AppShell
@@ -551,12 +604,45 @@ function TrackerPageContent() {
           <BulkSelectBar
             totalVisible={visibleTrackers.length}
             selection={selection}
-            itemLabel="trackers"
+            itemLabel={`trackers in ${monthLabel}`}
             busy={bulkBusy}
             archivesToRecycleBin={false}
             onDeleteSelected={deleteSelectedTrackers}
             className="mb-3"
           />
+        )}
+
+        {!loading && hiddenTrackers.length > 0 && (
+          <div className="mb-3 p-2 px-3 rounded-3 d-flex flex-wrap align-items-center justify-content-between gap-2 small" style={{ background: 'var(--ayuob-soft)', border: '1px solid var(--ayuob-border)' }}>
+            <span className="text-muted-ayuob">
+              <i className="bi bi-eye-slash me-2" />
+              <strong>{hiddenTrackers.length}</strong> tracker{hiddenTrackers.length === 1 ? ' is' : 's are'} removed from <strong>{monthLabel}</strong> (still active in other months).
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm btn-link p-0 text-decoration-none fw-bold"
+              style={{ color: '#4d7c0f' }}
+              onClick={() => setShowHiddenDrawer((v) => !v)}
+            >
+              {showHiddenDrawer ? 'Hide list' : 'Restore to this month →'}
+            </button>
+            {showHiddenDrawer && (
+              <div className="w-100 d-flex flex-wrap gap-2 pt-2 border-top border-ayuob mt-1">
+                {hiddenTrackers.map((ht) => (
+                  <button
+                    key={ht.id}
+                    type="button"
+                    className="proj-soft-lime-btn py-1"
+                    disabled={busy}
+                    onClick={() => void restoreHiddenTracker(ht)}
+                  >
+                    <i className="bi bi-arrow-counterclockwise" />
+                    <span>Restore “{ht.title}”</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {loading ? (
@@ -662,6 +748,7 @@ function TrackerPageContent() {
                               </span>
                               <span className="text-muted-ayuob text-truncate" style={{ fontSize: '0.65rem' }}>
                                 {formatAssignedSummary(t.assigned_days)}
+                                {t.only_month ? ` · Only ${monthLabel.split(' ')[0]}` : ''}
                               </span>
                             </div>
                           </div>
@@ -675,28 +762,15 @@ function TrackerPageContent() {
                             >
                               <i className="bi bi-pencil" style={{ fontSize: '0.74rem' }} />
                             </button>
-                            <ConfirmDialog
-                              title="Remove tracker?"
-                              message={`Remove "${t.title}" and its daily check-ins from this tracker? (Your underlying project/course will NOT be deleted.)`}
-                              danger
-                              confirmLabel="Remove"
-                              onConfirm={async () => {
-                                await api.del(`/api/tracker/${t.id}`);
-                                await loadMonth();
-                                toast.success('Tracker removed');
-                              }}
-                              trigger={(open) => (
-                                <button
-                                  type="button"
-                                  className="btn btn-sm p-1 border-0 text-danger"
-                                  title="Remove tracker"
-                                  aria-label={`Remove ${t.title}`}
-                                  onClick={open}
-                                >
-                                  <i className="bi bi-trash3" style={{ fontSize: '0.74rem' }} />
-                                </button>
-                              )}
-                            />
+                            <button
+                              type="button"
+                              className="btn btn-sm p-1 border-0 text-danger"
+                              title={`Remove from ${monthLabel} (or all months)`}
+                              aria-label={`Remove ${t.title}`}
+                              onClick={() => setDeleteTarget(t)}
+                            >
+                              <i className="bi bi-trash3" style={{ fontSize: '0.74rem' }} />
+                            </button>
                           </div>
                         </div>
                       </td>
@@ -942,6 +1016,28 @@ function TrackerPageContent() {
             </div>
           </div>
 
+          <div className="mb-3">
+            <label className="form-label small fw-semibold">Which months should this tracker appear in?</label>
+            <div className="d-flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={`filter-chip ${!formOnlyThisMonth ? 'active' : ''}`}
+                onClick={() => setFormOnlyThisMonth(false)}
+              >
+                <i className="bi bi-calendar3 me-1" />
+                Every month (can still remove any month separately)
+              </button>
+              <button
+                type="button"
+                className={`filter-chip ${formOnlyThisMonth ? 'active' : ''}`}
+                onClick={() => setFormOnlyThisMonth(true)}
+              >
+                <i className="bi bi-calendar-event me-1" />
+                Only {monthLabel}
+              </button>
+            </div>
+          </div>
+
           <div className="d-flex justify-content-end gap-2 mt-4">
             <button type="button" className="btn btn-outline-secondary rounded-pill px-3" onClick={() => setModalOpen(false)}>
               Cancel
@@ -952,6 +1048,49 @@ function TrackerPageContent() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Per-Month vs All-Months Remove Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title={`Remove “${deleteTarget?.title ?? ''}”`}
+      >
+        {deleteTarget && (
+          <div>
+            <p className="small text-muted-ayuob mb-3">
+              Choose whether to remove this tracker <strong>only from {monthLabel}</strong> (so other months like December stay intact), or delete it from <strong>all months</strong>. Your original project/course is never deleted.
+            </p>
+            <div className="d-flex flex-column gap-2">
+              <button
+                type="button"
+                className="proj-lime-btn w-100 py-2"
+                disabled={busy}
+                onClick={() => void confirmRemoveSingle('month')}
+              >
+                <i className="bi bi-calendar-minus" />
+                <span>Remove from {monthLabel} only (Keep all other months)</span>
+              </button>
+              <button
+                type="button"
+                className="proj-action-pill proj-action-pill-danger w-100 justify-content-center py-2"
+                disabled={busy}
+                onClick={() => void confirmRemoveSingle('all')}
+              >
+                <i className="bi bi-trash3-fill" />
+                <span>Delete from ALL months permanently</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline-secondary rounded-pill btn-sm mt-1"
+                disabled={busy}
+                onClick={() => setDeleteTarget(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </AppShell>
   );

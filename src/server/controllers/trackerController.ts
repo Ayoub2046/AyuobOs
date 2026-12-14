@@ -4,11 +4,14 @@ import {
   createTracker,
   deleteTracker,
   listTrackersAndLogs,
+  restoreTrackerForMonth,
   toggleTrackerDay,
   updateTracker,
 } from '../services/trackerStore.js';
 import { ok, AppError } from '../utils/response.js';
 import { parse, parseId } from '../utils/validate.js';
+
+const monthStr = z.string().regex(/^\d{4}-\d{2}$/, 'Use YYYY-MM month format');
 
 const createSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(180),
@@ -19,9 +22,11 @@ const createSchema = z.object({
   color: z.string().trim().max(30).default('#22c55e'),
   assigned_days: z.array(z.number().int().min(0).max(6)).default([0, 1, 2, 3, 4, 5, 6]),
   monthly_target: z.number().int().min(1).max(31).default(20),
+  only_month: monthStr.nullable().optional(),
 });
 
 const updateSchema = createSchema.partial().extend({
+  excluded_months: z.array(monthStr).optional(),
   active: z.boolean().optional(),
 });
 
@@ -52,23 +57,38 @@ export const trackerController = {
 
   async remove(req: Request, res: Response) {
     const id = parseId(req.params.id);
-    await deleteTracker(id, req.userId);
-    ok(res, { id, deleted: true });
+    const month = typeof req.query.month === 'string' && /^\d{4}-\d{2}$/.test(req.query.month)
+      ? req.query.month
+      : typeof req.body?.month === 'string' && /^\d{4}-\d{2}$/.test(req.body.month)
+        ? req.body.month
+        : undefined;
+    const result = await deleteTracker(id, req.userId, month);
+    ok(res, { id, deleted: true, scope: result.scope, month: month ?? null });
   },
 
   async bulkDelete(req: Request, res: Response) {
     const ids = Array.isArray(req.body?.ids) ? (req.body.ids as string[]) : [];
+    const month = typeof req.body?.month === 'string' && /^\d{4}-\d{2}$/.test(req.body.month)
+      ? (req.body.month as string)
+      : undefined;
     if (!ids.length) throw new AppError('Select at least one tracker to delete.', 400, 'VALIDATION_ERROR');
     let deleted = 0;
     for (const id of [...new Set(ids)].slice(0, 100)) {
       try {
-        await deleteTracker(parseId(id), req.userId);
+        await deleteTracker(parseId(id), req.userId, month);
         deleted += 1;
       } catch {
         /* ignore missing */
       }
     }
-    ok(res, { deleted });
+    ok(res, { deleted, scope: month ? 'month' : 'all', month: month ?? null });
+  },
+
+  async restoreMonth(req: Request, res: Response) {
+    const id = parseId(req.params.id);
+    const month = parse(z.object({ month: monthStr }), req.body).month;
+    const restored = await restoreTrackerForMonth(id, req.userId, month);
+    ok(res, restored);
   },
 
   async toggle(req: Request, res: Response) {
