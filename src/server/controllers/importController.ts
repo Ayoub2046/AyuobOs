@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getAdmin } from '../services/supabase.js';
 import { AppError, ok } from '../utils/response.js';
 import { logActivity } from '../utils/activity.js';
+import { createTracker, type TrackerItemType } from '../services/trackerStore.js';
 import {
   achievementCreate,
   calendarCreate,
@@ -35,7 +36,8 @@ export type ImportEntityKey =
   | 'notes'
   | 'clients'
   | 'transactions'
-  | 'achievements';
+  | 'achievements'
+  | 'tracker';
 
 interface EntityDef {
   table: string;
@@ -46,7 +48,7 @@ interface EntityDef {
   stripFields?: string[];
 }
 
-const ENTITIES: Record<ImportEntityKey, EntityDef> = {
+const ENTITIES: Record<Exclude<ImportEntityKey, 'tracker'>, EntityDef> = {
   projects: { table: 'projects', label: 'projects', schema: projectCreate },
   tasks: { table: 'tasks', label: 'tasks', schema: taskCreate, tagTable: { table: 'task_tags', column: 'task_id' }, stripFields: ['tags', 'subtasks'] },
   calendar: { table: 'calendar_events', label: 'calendar events', schema: calendarCreate },
@@ -90,6 +92,72 @@ function cleanEmptyStrings(raw: Record<string, unknown>): Record<string, unknown
 export const importController = {
   async bulkImport(req: Request, res: Response) {
     const entityKey = String(req.params.entity ?? '') as ImportEntityKey;
+
+    // Dedicated handler for Daily Tracker Schedule rows (supports dual-storage trackerStore)
+    if (entityKey === 'tracker') {
+      const parsedBody = bodySchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        throw new AppError(parsedBody.error.issues[0]?.message || 'Invalid import payload', 400, 'VALIDATION_ERROR');
+      }
+      const dayMap: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+      const parseDays = (raw: unknown): number[] => {
+        if (Array.isArray(raw)) {
+          const nums = raw.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+          return nums.length ? nums : [0, 1, 2, 3, 4, 5, 6];
+        }
+        const s = String(raw ?? '').trim().toLowerCase();
+        if (!s || s.includes('every')) return [0, 1, 2, 3, 4, 5, 6];
+        if (s.includes('weekday')) return [1, 2, 3, 4, 5];
+        if (s.includes('weekend')) return [0, 6];
+        const found: number[] = [];
+        for (const [k, num] of Object.entries(dayMap)) {
+          if (s.includes(k)) found.push(num);
+        }
+        return found.length ? found : [0, 1, 2, 3, 4, 5, 6];
+      };
+
+      let imported = 0;
+      const errors: Array<{ row: number; message: string }> = [];
+      for (let i = 0; i < parsedBody.data.rows.length; i += 1) {
+        const rowNumber = i + 2;
+        const row = cleanEmptyStrings(parsedBody.data.rows[i]);
+        const title = String(row.title ?? '').trim();
+        if (!title) {
+          errors.push({ row: rowNumber, message: 'title: Tracker Title is required' });
+          continue;
+        }
+        const rawType = String(row.item_type ?? 'project').toLowerCase();
+        const itemType: TrackerItemType = (['project', 'lesson', 'habit'].includes(rawType) ? rawType : 'project') as TrackerItemType;
+        const color = typeof row.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(row.color.trim()) ? row.color.trim() : '#22c55e';
+        const monthlyTarget = Math.min(31, Math.max(1, Number(row.monthly_target) || 20));
+        const onlyMonth = typeof row.only_month === 'string' && /^\d{4}-\d{2}$/.test(row.only_month.trim()) ? row.only_month.trim() : null;
+        try {
+          await createTracker(req.userId, {
+            title,
+            item_type: itemType,
+            assigned_days: parseDays(row.assigned_days_text ?? row.assigned_days),
+            monthly_target: monthlyTarget,
+            only_month: onlyMonth,
+            color,
+          });
+          imported += 1;
+        } catch (err) {
+          errors.push({ row: rowNumber, message: err instanceof Error ? err.message : 'Failed to create tracker' });
+        }
+      }
+      if (imported > 0) {
+        logActivity(req, 'import', 'tracker', req.userId, { title: `Imported ${imported} daily trackers` });
+      }
+      ok(res, {
+        entity: entityKey,
+        imported,
+        failed: errors.length,
+        total: parsedBody.data.rows.length,
+        errors: errors.slice(0, 50),
+      }, undefined, 201);
+      return;
+    }
+
     const def = ENTITIES[entityKey];
     if (!def) {
       throw new AppError(`Unsupported import type "${entityKey}"`, 400, 'INVALID_IMPORT_ENTITY');

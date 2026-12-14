@@ -9,6 +9,7 @@ import ErrorBanner from '../../components/ui/ErrorBanner';
 import Modal from '../../components/ui/Modal';
 import PastelStatCard from '../../components/ui/PastelStatCard';
 import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
+import ImportButton from '../../components/import/ImportButton';
 import { useToast } from '../../components/ui/Toast';
 
 type TrackerItemType = 'project' | 'lesson' | 'habit';
@@ -527,6 +528,13 @@ function TrackerPageContent() {
             </button>
           </div>
 
+          <ImportButton
+            entity="tracker"
+            size="sm"
+            label="Import / Template"
+            onImported={() => void loadMonth()}
+          />
+
           {untrackedActiveProjectsCount > 0 && (
             <button
               type="button"
@@ -702,6 +710,12 @@ function TrackerPageContent() {
               Add your active projects, university courses, or daily study lessons, assign target days of the week or monthly goals, and check off every day you work.
             </p>
             <div className="d-flex flex-wrap justify-content-center gap-2">
+              <ImportButton
+                entity="tracker"
+                size="sm"
+                label="Import / Template"
+                onImported={() => void loadMonth()}
+              />
               {untrackedActiveProjectsCount > 0 && (
                 <button type="button" className="proj-action-pill" disabled={busy} onClick={() => void quickAddActiveProjects()}>
                   <i className="bi bi-folder-plus text-primary" />

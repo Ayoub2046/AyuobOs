@@ -14,7 +14,8 @@ export type ImportEntityKey =
   | 'notes'
   | 'clients'
   | 'transactions'
-  | 'achievements';
+  | 'achievements'
+  | 'tracker';
 
 export type ColumnType = 'string' | 'number' | 'boolean' | 'date' | 'list' | 'enum' | 'time';
 
@@ -123,34 +124,40 @@ export const IMPORT_SCHEMAS: Record<ImportEntityKey, ImportEntitySchema> = {
 
   calendar: {
     key: 'calendar',
-    label: 'Calendar Events',
+    label: 'Schedule & Calendar Events',
     singular: 'Event',
-    filePrefix: 'ayuob-os-calendar-events-template',
+    filePrefix: 'ayuob-os-schedule-template',
     icon: 'bi-calendar3',
-    description: 'Bulk import lectures, lab schedules, exam dates, meetings, and deadlines.',
+    description: 'Bulk import your class timetable, study schedule, lectures, labs, meetings, and deadlines — with phone reminders and weekly repeats.',
     columns: [
-      { key: 'title', header: 'Event Title', aliases: ['title', 'event', 'name', 'subject'], required: true, type: 'string', instruction: 'Required. Event name (max 200 chars).', example: 'Anatomy Lecture' },
+      { key: 'title', header: 'Event Title', aliases: ['title', 'event', 'name', 'subject', 'class', 'session'], required: true, type: 'string', instruction: 'Required. Event or class title (max 200 chars).', example: 'Anatomy Lecture' },
       { key: 'type', header: 'Category', aliases: ['type', 'category'], type: 'enum', allowedValues: EVENT_TYPES, instruction: `One of: ${EVENT_TYPES.join(', ')}. Default: Personal.`, example: 'Academic' },
       { key: 'start_date', header: 'Start Date', aliases: ['date', 'start'], required: true, type: 'date', instruction: 'Required. YYYY-MM-DD (or Excel date).', example: '2026-12-20' },
-      { key: 'start_time', header: 'Start Time', aliases: ['time', 'from'], type: 'time', instruction: '24h HH:MM (e.g. 09:00, 14:30). Leave blank for 09:00.', example: '09:00' },
+      { key: 'start_time', header: 'Start Time', aliases: ['time', 'from', 'starts'], type: 'time', instruction: '24h HH:MM or 12h AM/PM (e.g. 09:00 or 2:30 PM). Default: 09:00.', example: '09:00' },
       { key: 'end_date', header: 'End Date', aliases: ['end'], type: 'date', instruction: 'Optional. YYYY-MM-DD (defaults to Start Date).', example: '2026-12-20' },
-      { key: 'end_time', header: 'End Time', aliases: ['to'], type: 'time', instruction: 'Optional. 24h HH:MM (defaults to +1 hour).', example: '11:00' },
+      { key: 'end_time', header: 'End Time', aliases: ['to', 'ends'], type: 'time', instruction: 'Optional. HH:MM or AM/PM (defaults to +1 hour).', example: '11:00' },
       { key: 'all_day', header: 'All Day', aliases: ['allday'], type: 'boolean', instruction: 'TRUE or FALSE. Default: FALSE.', example: 'FALSE' },
+      { key: 'reminder', header: 'Reminder', aliases: ['alarm', 'alert', 'notify', 'reminder_minutes'], type: 'string', instruction: 'Phone alert lead time: None, 5 minutes before, 15 minutes before, 30 minutes before, 1 hour before, 1 day before (or minutes like 15).', example: '15 minutes before' },
+      { key: 'repeat', header: 'Repeat', aliases: ['recurrence', 'frequency'], type: 'string', instruction: 'Does not repeat, Daily, Weekly, or Monthly (syncs as recurring events to your phone!).', example: 'Weekly' },
       { key: 'location', header: 'Location', aliases: ['room', 'place', 'venue'], type: 'string', instruction: 'Room number, hospital ward, farm plot, or Online.', example: 'Room B-101' },
-      { key: 'description', header: 'Description', aliases: ['notes'], type: 'string', instruction: 'Optional agenda or notes.', example: 'Bring lab coat and study handbook.' },
+      { key: 'project_name', header: 'Project Name (Optional)', aliases: ['project', 'project_name'], type: 'string', instruction: 'Optional. Exact name of an existing project to link this event to.', example: '' },
+      { key: 'description', header: 'Description', aliases: ['notes', 'details'], type: 'string', instruction: 'Optional agenda, lecturer, or study notes.', example: 'Bring lab coat and study handbook.' },
     ],
     sampleRows: {
       tech: [
-        { title: 'AI Workshop & Model Review', type: 'Academic', start_date: '2026-12-20', start_time: '09:00', end_date: '2026-12-20', end_time: '11:00', all_day: 'FALSE', location: 'ZUST Lab 2', description: 'Hands-on evaluation workshop.' },
-        { title: 'Weekly Planning & Sprint Review', type: 'Meeting', start_date: '2026-12-22', start_time: '16:00', end_date: '2026-12-22', end_time: '17:00', all_day: 'FALSE', location: 'Online', description: 'Review weekly goals and tasks.' },
+        { title: 'AI Workshop & Model Review', type: 'Academic', start_date: '2026-12-20', start_time: '09:00', end_date: '2026-12-20', end_time: '11:00', all_day: 'FALSE', reminder: '15 minutes before', repeat: 'Weekly', location: 'ZUST Lab 2', project_name: '', description: 'Hands-on evaluation workshop.' },
+        { title: 'Deep Focus Coding Block', type: 'Learning', start_date: '2026-12-21', start_time: '07:30', end_date: '2026-12-21', end_time: '09:30', all_day: 'FALSE', reminder: '10 minutes before', repeat: 'Daily', location: 'Desk / Home', project_name: '', description: 'Build core features without distractions.' },
+        { title: 'Weekly Planning & Sprint Review', type: 'Meeting', start_date: '2026-12-22', start_time: '16:00', end_date: '2026-12-22', end_time: '17:00', all_day: 'FALSE', reminder: '30 minutes before', repeat: 'Weekly', location: 'Online', project_name: '', description: 'Review weekly goals and tasks.' },
       ],
       health_science: [
-        { title: 'Human Anatomy Lecture', type: 'Academic', start_date: '2026-12-20', start_time: '09:00', end_date: '2026-12-20', end_time: '11:00', all_day: 'FALSE', location: 'Room B-101', description: 'Cardiovascular and respiratory systems.' },
-        { title: 'Clinical Lab Practicum', type: 'Learning', start_date: '2026-12-21', start_time: '14:00', end_date: '2026-12-21', end_time: '16:00', all_day: 'FALSE', location: 'Health Science Lab', description: 'Hematology & microscopy practical.' },
+        { title: 'Human Anatomy Lecture', type: 'Academic', start_date: '2026-12-20', start_time: '09:00', end_date: '2026-12-20', end_time: '11:00', all_day: 'FALSE', reminder: '15 minutes before', repeat: 'Weekly', location: 'Room B-101', project_name: '', description: 'Cardiovascular and respiratory systems.' },
+        { title: 'Clinical Lab Practicum', type: 'Learning', start_date: '2026-12-21', start_time: '14:00', end_date: '2026-12-21', end_time: '16:00', all_day: 'FALSE', reminder: '30 minutes before', repeat: 'Weekly', location: 'Health Science Lab', project_name: '', description: 'Hematology & microscopy practical.' },
+        { title: 'Evening Pathology Revision', type: 'Learning', start_date: '2026-12-21', start_time: '19:30', end_date: '2026-12-21', end_time: '20:30', all_day: 'FALSE', reminder: '15 minutes before', repeat: 'Daily', location: 'Study Room', project_name: '', description: 'Review flashcards and case questions.' },
       ],
       agricultural_science: [
-        { title: 'Crop Physiology Lecture', type: 'Academic', start_date: '2026-12-20', start_time: '08:30', end_date: '2026-12-20', end_time: '10:30', all_day: 'FALSE', location: 'Agri Hall 3', description: 'Photosynthesis & drought adaptation.' },
-        { title: 'Soil Testing Field Practical', type: 'Learning', start_date: '2026-12-21', start_time: '14:00', end_date: '2026-12-21', end_time: '16:30', all_day: 'FALSE', location: 'Research Farm Plot A', description: 'Soil moisture and pH sampling.' },
+        { title: 'Crop Physiology Lecture', type: 'Academic', start_date: '2026-12-20', start_time: '08:30', end_date: '2026-12-20', end_time: '10:30', all_day: 'FALSE', reminder: '15 minutes before', repeat: 'Weekly', location: 'Agri Hall 3', project_name: '', description: 'Photosynthesis & drought adaptation.' },
+        { title: 'Soil Testing Field Practical', type: 'Learning', start_date: '2026-12-21', start_time: '14:00', end_date: '2026-12-21', end_time: '16:30', all_day: 'FALSE', reminder: '30 minutes before', repeat: 'Weekly', location: 'Research Farm Plot A', project_name: '', description: 'Soil moisture and pH sampling.' },
+        { title: 'Morning Plot Moisture Check', type: 'Research', start_date: '2026-12-22', start_time: '07:00', end_date: '2026-12-22', end_time: '08:00', all_day: 'FALSE', reminder: '15 minutes before', repeat: 'Daily', location: 'Trial Plot B', project_name: '', description: 'Log soil moisture and emergence count.' },
       ],
     },
   },
@@ -485,6 +492,37 @@ export const IMPORT_SCHEMAS: Record<ImportEntityKey, ImportEntitySchema> = {
       ],
       agricultural_science: [
         { title: 'Best Campus Agronomy Research Poster', category: 'Awards', earned_at: '2026-12-05', description: 'Recognized for dryland soil moisture trial findings.' },
+      ],
+    },
+  },
+
+  tracker: {
+    key: 'tracker',
+    label: 'Daily Tracker Schedule',
+    singular: 'Tracker Row',
+    filePrefix: 'ayuob-os-daily-tracker-template',
+    icon: 'bi-calendar2-check-fill',
+    description: 'Bulk import projects, lessons, or daily habits with assigned days of the week and monthly targets.',
+    columns: [
+      { key: 'title', header: 'Tracker Title', aliases: ['title', 'name', 'project', 'lesson', 'habit'], required: true, type: 'string', instruction: 'Required. Name of the project, lesson, or habit to track daily.', example: 'Learn Python in 60 Minutes' },
+      { key: 'item_type', header: 'Type', aliases: ['type', 'category'], type: 'enum', allowedValues: ['project', 'lesson', 'habit'], instruction: 'One of: project, lesson, habit. Default: project.', example: 'lesson' },
+      { key: 'assigned_days_text', header: 'Assigned Days', aliases: ['days', 'schedule', 'weekdays'], type: 'string', instruction: 'Comma-separated days (Sun, Mon, Tue, Wed, Thu, Fri, Sat) or "Every day" / "Weekdays". Default: Every day.', example: 'Mon, Tue, Wed, Thu, Fri' },
+      { key: 'monthly_target', header: 'Monthly Target (Days)', aliases: ['target', 'goal_days'], type: 'number', instruction: 'Number from 1 to 31 (days to complete per month). Default: 20.', example: '20' },
+      { key: 'only_month', header: 'Only Month (Optional)', aliases: ['month'], type: 'string', instruction: 'Optional YYYY-MM (e.g. 2026-12) to limit this tracker to one month only. Leave blank for all months.', example: '' },
+      { key: 'color', header: 'Color Hex (Optional)', aliases: ['colour'], type: 'string', instruction: 'Optional hex color like #22c55e, #2563eb, #7c3aed, #f59e0b.', example: '#22c55e' },
+    ],
+    sampleRows: {
+      tech: [
+        { title: 'AYUOB OS Development', item_type: 'project', assigned_days_text: 'Mon, Tue, Wed, Thu, Fri', monthly_target: '22', only_month: '', color: '#22c55e' },
+        { title: 'Python & AI Study Lessons', item_type: 'lesson', assigned_days_text: 'Every day', monthly_target: '25', only_month: '', color: '#2563eb' },
+      ],
+      health_science: [
+        { title: 'Human Anatomy Revision', item_type: 'lesson', assigned_days_text: 'Every day', monthly_target: '26', only_month: '', color: '#ef4444' },
+        { title: 'OSCE Clinical Skills Practice', item_type: 'project', assigned_days_text: 'Sun, Tue, Thu', monthly_target: '14', only_month: '', color: '#14b8a6' },
+      ],
+      agricultural_science: [
+        { title: 'Agronomy Field & Soil Log', item_type: 'project', assigned_days_text: 'Mon, Wed, Fri, Sat', monthly_target: '18', only_month: '', color: '#22c55e' },
+        { title: 'Crop Science Daily Study', item_type: 'lesson', assigned_days_text: 'Every day', monthly_target: '24', only_month: '', color: '#0ea5e9' },
       ],
     },
   },

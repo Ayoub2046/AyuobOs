@@ -292,7 +292,7 @@ export async function parseSpreadsheetFile(file: File, entityKey: ImportEntityKe
       }
     }
 
-    // Special post-transforms for Calendar (combine start_date + start_time -> start_at / end_at) and Achievements (earned_at ISO)
+    // Special post-transforms for Calendar (combine start_date + start_time -> start_at / end_at, preserve Reminder & Repeat metadata)
     if (!rowErr && entityKey === 'calendar') {
       const sDate = String(payload.start_date);
       const sTime = typeof payload.start_time === 'string' ? payload.start_time : '09:00';
@@ -305,10 +305,45 @@ export async function parseSpreadsheetFile(file: File, entityKey: ImportEntityKe
       payload.start_at = startObj.toISOString();
       payload.end_at = endObj.toISOString();
       payload.all_day = allDay;
+
+      // Normalize optional Reminder & Repeat fields into structured description lines (parsed by Phone Calendar .ics VALARM & RRULE)
+      const extras: string[] = [];
+      if (typeof payload.reminder === 'string' && payload.reminder.trim()) {
+        const rawRem = payload.reminder.trim();
+        if (!/^none$/i.test(rawRem)) {
+          if (/^\d+$/.test(rawRem)) {
+            const mins = Number(rawRem);
+            extras.push(
+              mins === 0
+                ? 'Reminder: At time of event'
+                : mins >= 1440 && mins % 1440 === 0
+                  ? `Reminder: ${mins / 1440} day before`
+                  : mins >= 60 && mins % 60 === 0
+                    ? `Reminder: ${mins / 60} hour before`
+                    : `Reminder: ${mins} minutes before`,
+            );
+          } else {
+            extras.push(`Reminder: ${rawRem}`);
+          }
+        }
+      }
+      if (typeof payload.repeat === 'string' && payload.repeat.trim()) {
+        const rep = payload.repeat.trim().toLowerCase();
+        if (rep.includes('daily')) extras.push('Repeat: Daily');
+        else if (rep.includes('weekly')) extras.push('Repeat: Weekly');
+        else if (rep.includes('monthly')) extras.push('Repeat: Monthly');
+      }
+      if (extras.length > 0) {
+        const baseDesc = typeof payload.description === 'string' ? payload.description.trim() : '';
+        payload.description = [baseDesc, extras.join(' · ')].filter(Boolean).join('\n\n');
+      }
+
       delete payload.start_date;
       delete payload.start_time;
       delete payload.end_date;
       delete payload.end_time;
+      delete payload.reminder;
+      delete payload.repeat;
     }
 
     if (!rowErr && entityKey === 'achievements' && typeof payload.earned_at === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.earned_at)) {

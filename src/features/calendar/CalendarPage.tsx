@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
+import { useAuth } from '../../hooks/useAuth';
 import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import { bulkDeleteItems } from '../../services/bulkDelete';
@@ -15,6 +16,10 @@ import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar
 import { DoughnutChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import ImportButton from '../../components/import/ImportButton';
+import PhoneCalendarSyncModal from '../../components/calendar/PhoneCalendarSyncModal';
+import { buildGoogleCalendarEventUrl, downloadSingleEventIcs } from '../../services/calendarExport';
+import { downloadExcelTemplate } from '../import/excelUtils';
+import { resolveLearningTrack } from '../learning/learningTracks';
 import { z } from 'zod';
 
 type CalendarView = 'day' | 'week' | 'month' | 'agenda';
@@ -108,15 +113,19 @@ export default function CalendarPage() {
 }
 
 function CalendarPageContent() {
+  const { profile, settings } = useAuth();
+  const track = resolveLearningTrack(profile, settings);
   const [view, setView] = useState<CalendarView>('month');
   const [cursor, setCursor] = useState(() => new Date());
   const todayKey = localDateKey(new Date());
   const [selectedDay, setSelectedDay] = useState(todayKey);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [detailEvent, setDetailEvent] = useState<CalendarEvent | null>(null);
+  const [phoneSyncOpen, setPhoneSyncOpen] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const firedRemindersRef = useRef<Set<string>>(new Set());
   const toast = useToast();
 
   const calendarQuery = useMemo(() => ({
@@ -148,6 +157,43 @@ function CalendarPageContent() {
   const reloadEvents = async () => {
     await Promise.all([events.reload(), upcomingApi.reload()]);
   };
+
+  // Live in-app / PWA device reminder watcher for upcoming events
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') return;
+    const checkReminders = () => {
+      const now = Date.now();
+      for (const ev of upcomingApi.items) {
+        if (ev.all_day) continue;
+        const startMs = Date.parse(ev.start_at);
+        if (Number.isNaN(startMs)) continue;
+        const diffMin = Math.round((startMs - now) / 60000);
+        if (diffMin >= 0 && diffMin <= 15 && !firedRemindersRef.current.has(ev.id)) {
+          firedRemindersRef.current.add(ev.id);
+          try {
+            new Notification(`Upcoming: ${ev.title}`, {
+              body: `${diffMin <= 1 ? 'Starting now' : `Starts in ${diffMin} min`}${ev.location ? ` · ${ev.location}` : ''}`,
+              icon: '/icons/icon-192.png',
+            });
+          } catch {
+            /* ignore restricted notification contexts */
+          }
+        }
+      }
+    };
+    checkReminders();
+    const timer = window.setInterval(checkReminders, 60_000);
+    return () => window.clearInterval(timer);
+  }, [upcomingApi.items]);
+
+  async function handleQuickDownloadTemplate() {
+    try {
+      await downloadExcelTemplate('calendar', track);
+      toast.success('Schedule Excel Template downloaded!', 'Includes sample schedule rows + column instructions.');
+    } catch (err) {
+      toast.error('Could not download template', err instanceof Error ? err.message : undefined);
+    }
+  }
 
   const byDate = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {};
@@ -375,7 +421,24 @@ function CalendarPageContent() {
                 </button>
               ))}
             </div>
-            <ImportButton entity="calendar" label="Import" onImported={() => void reloadEvents()} />
+            <button
+              type="button"
+              className="btn btn-outline-secondary rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 fw-semibold"
+              onClick={() => setPhoneSyncOpen(true)}
+            >
+              <i className="bi bi-phone-vibrate-fill text-primary" />
+              <span>Phone Sync</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline-secondary rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 fw-semibold"
+              onClick={() => void handleQuickDownloadTemplate()}
+              title="Download Excel schedule template with instructions"
+            >
+              <i className="bi bi-file-earmark-arrow-down-fill text-success" />
+              <span>Template</span>
+            </button>
+            <ImportButton entity="calendar" label="Import Schedule" onImported={() => void reloadEvents()} />
             <a
               href="/calendar/new"
               className="btn btn-accent rounded-3 px-3 py-2 d-inline-flex align-items-center gap-1 text-decoration-none"
@@ -744,13 +807,23 @@ function CalendarPageContent() {
                 </div>
 
                 {activeDetailEvent && (
-                  <div className="d-flex flex-column gap-2" style={{ minWidth: 138 }}>
+                  <div className="d-flex flex-column gap-2" style={{ minWidth: 152 }}>
                     <button
                       type="button"
                       className="btn btn-primary-ayuob btn-sm rounded-3 fw-semibold"
                       onClick={() => setDetailEvent(activeDetailEvent)}
                     >
                       <i className="bi bi-eye me-1" />View Details
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline-primary btn-sm rounded-3 fw-semibold"
+                      onClick={() => {
+                        downloadSingleEventIcs(activeDetailEvent);
+                        toast.success('Event .ics downloaded', 'Open it on your phone to add with alarm reminder.');
+                      }}
+                    >
+                      <i className="bi bi-phone-vibrate me-1" />Add to Phone
                     </button>
                     <button
                       type="button"
@@ -843,16 +916,16 @@ function CalendarPageContent() {
                   </a>
                 </div>
                 <div className="col-6">
-                  <a href="/tasks/new" className="cal-quick-tile">
-                    <i className="bi bi-check-square-fill text-success fs-5" />
-                    <span>Add Task</span>
-                  </a>
+                  <button type="button" className="cal-quick-tile" onClick={() => setPhoneSyncOpen(true)}>
+                    <i className="bi bi-phone-vibrate-fill text-success fs-5" />
+                    <span>Phone Sync</span>
+                  </button>
                 </div>
                 <div className="col-6">
-                  <a href="/goals" className="cal-quick-tile">
-                    <i className="bi bi-bullseye text-purple fs-5" />
-                    <span>View Goals</span>
-                  </a>
+                  <button type="button" className="cal-quick-tile" onClick={() => void handleQuickDownloadTemplate()}>
+                    <i className="bi bi-file-earmark-excel-fill text-purple fs-5" />
+                    <span>Get Template</span>
+                  </button>
                 </div>
                 <div className="col-6">
                   <button type="button" className="cal-quick-tile" onClick={goToToday}>
@@ -935,15 +1008,41 @@ function CalendarPageContent() {
                   {detailEvent.description}
                 </div>
               )}
-              <div className="d-flex justify-content-end gap-2 mt-4">
-                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setDetailEvent(null)}>Close</button>
-                <button type="button" className="btn btn-primary-ayuob btn-sm" onClick={() => { const ev = detailEvent; setDetailEvent(null); openEdit(ev); }}>
-                  Edit Event
-                </button>
+              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4">
+                <div className="d-flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold"
+                    onClick={() => {
+                      downloadSingleEventIcs(detailEvent);
+                      toast.success('Event .ics file downloaded', 'Tap it on iPhone or Android to save with reminder.');
+                    }}
+                  >
+                    <i className="bi bi-phone-vibrate me-1" />
+                    Add to Phone (.ics)
+                  </button>
+                  <a
+                    href={buildGoogleCalendarEventUrl(detailEvent)}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold text-decoration-none"
+                  >
+                    <i className="bi bi-google me-1" />
+                    Google Calendar
+                  </a>
+                </div>
+                <div className="d-flex gap-2">
+                  <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setDetailEvent(null)}>Close</button>
+                  <button type="button" className="btn btn-primary-ayuob btn-sm" onClick={() => { const ev = detailEvent; setDetailEvent(null); openEdit(ev); }}>
+                    Edit Event
+                  </button>
+                </div>
               </div>
             </div>
           )}
         </Modal>
+
+        <PhoneCalendarSyncModal open={phoneSyncOpen} onClose={() => setPhoneSyncOpen(false)} />
 
         {/* Create / Edit Event Modal */}
         <Modal open={form !== null} onClose={() => setForm(null)} title={form?.id ? 'Edit event' : 'New event'} size="lg">

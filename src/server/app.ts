@@ -7,6 +7,7 @@ import { apiRateLimit } from './middleware/rateLimit.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 import { apiRouter } from './routes/index.js';
 import { loginConfigController } from './controllers/loginConfigController.js';
+import { calendarSyncController } from './controllers/calendarSyncController.js';
 import { asyncHandler } from './middleware/errorHandler.js';
 import { AppError } from './utils/response.js';
 
@@ -83,6 +84,9 @@ export function createApp() {
 
   // Public read-only login screen configuration (no auth required)
   app.get('/api/public/login-config', apiRateLimit, asyncHandler(loginConfigController.getPublic));
+
+  // Public token-authenticated iCalendar (.ics) feed for iPhone, Android, Google Calendar & Outlook
+  app.get('/api/public/calendar-feed/:token', apiRateLimit, asyncHandler(calendarSyncController.publicFeed));
 
   app.use('/api', apiRateLimit, apiRouter);
   app.use(notFoundHandler);

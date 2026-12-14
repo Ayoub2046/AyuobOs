@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
 import type { CalendarEventType } from '../../types';
 import { useToast } from '../../components/ui/Toast';
+import ImportButton from '../../components/import/ImportButton';
 import { resolveLearningTrack } from '../learning/learningTracks';
 import { TRACK_WORKSPACE } from '../learning/trackWorkspaceConfig';
 
@@ -165,10 +166,18 @@ function EventNewPageContent() {
           </div>
         </div>
 
-        <a href="/calendar" className="new-proj-back-btn text-decoration-none">
-          <i className="bi bi-arrow-left" />
-          <span>Back to Calendar</span>
-        </a>
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <ImportButton
+            entity="calendar"
+            label="Import Schedule"
+            size="sm"
+            onImported={() => { window.location.href = '/calendar'; }}
+          />
+          <a href="/calendar" className="new-proj-back-btn text-decoration-none">
+            <i className="bi bi-arrow-left" />
+            <span>Back to Calendar</span>
+          </a>
+        </div>
       </div>
 
       {error && (
