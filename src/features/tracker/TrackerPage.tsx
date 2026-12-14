@@ -378,12 +378,13 @@ function TrackerPageContent() {
       const url = scope === 'month' ? `/api/tracker/${target.id}?month=${monthKey}` : `/api/tracker/${target.id}`;
       await api.del(url);
       setDeleteTarget(null);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('ayuob:refresh-counts'));
       await loadMonth();
       toast.success(
-        scope === 'month' ? `Removed from ${monthLabel}` : 'Deleted from all months',
+        scope === 'month' ? `Moved to Recycle Bin (${monthLabel})` : 'Moved to Recycle Bin (All months)',
         scope === 'month'
-          ? `"${target.title}" remains active in all other months.`
-          : `"${target.title}" was deleted from every month.`,
+          ? `"${target.title}" was removed from ${monthLabel} only. Other months stay untouched, and you can restore it from Recycle Bin.`
+          : `"${target.title}" was moved to Recycle Bin across all months.`,
       );
     } catch (err) {
       toast.error('Could not remove tracker', err instanceof Error ? err.message : undefined);
@@ -414,9 +415,10 @@ function TrackerPageContent() {
         month: monthKey,
       });
       selection.clear();
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('ayuob:refresh-counts'));
       toast.success(
-        `Removed ${res.deleted} tracker${res.deleted === 1 ? '' : 's'} from ${monthLabel}`,
-        'Other months were kept untouched.',
+        `Moved ${res.deleted} tracker${res.deleted === 1 ? '' : 's'} from ${monthLabel} to Recycle Bin`,
+        'Other months were kept untouched. Restore anytime from Recycle Bin.',
       );
       await loadMonth();
     } catch (err) {
@@ -606,7 +608,7 @@ function TrackerPageContent() {
             selection={selection}
             itemLabel={`trackers in ${monthLabel}`}
             busy={bulkBusy}
-            archivesToRecycleBin={false}
+            archivesToRecycleBin
             onDeleteSelected={deleteSelectedTrackers}
             className="mb-3"
           />
@@ -1059,7 +1061,7 @@ function TrackerPageContent() {
         {deleteTarget && (
           <div>
             <p className="small text-muted-ayuob mb-3">
-              Choose whether to remove this tracker <strong>only from {monthLabel}</strong> (so other months like December stay intact), or delete it from <strong>all months</strong>. Your original project/course is never deleted.
+              Choose whether to remove this tracker <strong>only from {monthLabel}</strong> (so other months like December stay intact), or move it to <strong>Recycle Bin for all months</strong>. Both options save a backup in your <strong>Recycle Bin</strong> so you can restore anytime, and your original project/course is never deleted.
             </p>
             <div className="d-flex flex-column gap-2">
               <button
@@ -1078,7 +1080,7 @@ function TrackerPageContent() {
                 onClick={() => void confirmRemoveSingle('all')}
               >
                 <i className="bi bi-trash3-fill" />
-                <span>Delete from ALL months permanently</span>
+                <span>Move ALL months to Recycle Bin</span>
               </button>
               <button
                 type="button"

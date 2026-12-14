@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getAdmin } from './supabase.js';
 import { AppError, notFound } from '../utils/response.js';
+import { archiveCustomRecycleEntry } from './recycleBin.js';
 
 export type TrackerItemType = 'project' | 'lesson' | 'habit';
 
@@ -362,17 +363,68 @@ async function deleteTrackerLogsForMonth(trackerId: string, userId: string, mont
   }
 }
 
+async function fetchTrackerLogs(
+  trackerId: string,
+  userId: string,
+  monthKey?: string,
+): Promise<Array<{ log_date: string }>> {
+  const db = getAdmin();
+  const bounds = monthKey ? monthDateBounds(monthKey) : null;
+
+  if (await hasDedicatedTables()) {
+    let q = db.from('habit_tracker_logs').select('log_date').eq('tracker_id', trackerId).eq('user_id', userId);
+    if (bounds) q = q.gte('log_date', bounds.startDate).lte('log_date', bounds.endDate);
+    const { data } = await q;
+    return (data ?? []).map((r) => ({ log_date: String((r as Record<string, unknown>).log_date) }));
+  }
+
+  const { data: logs } = await db
+    .from('activity_logs')
+    .select('metadata')
+    .eq('user_id', userId)
+    .eq('action', FALLBACK_LOG_ACTION)
+    .eq('entity_id', trackerId);
+
+  return (logs ?? [])
+    .map((r) => String((r.metadata as Record<string, unknown>)?.log_date ?? ''))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && (!bounds || (d >= bounds.startDate && d <= bounds.endDate)))
+    .map((log_date) => ({ log_date }));
+}
+
+function formatMonthLabel(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, 1));
+  return dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 /**
- * Deletes a tracker.
+ * Deletes a tracker and archives a restorable snapshot into the Recycle Bin.
  * - When `month` (YYYY-MM) is provided: removes the tracker ONLY from that month (clearing only that month's check-ins)
- *   while keeping all other months (e.g., Dec) intact. If the tracker was single-month (`only_month === month`), deletes it outright.
- * - When `month` is omitted: deletes the tracker and all its check-in logs across every month.
+ *   while keeping all other months intact, AND stores a restorable snapshot in Recycle Bin.
+ * - When `month` is omitted: deletes the tracker and all its check-in logs across every month,
+ *   archiving the full tracker + all logs into Recycle Bin.
  */
 export async function deleteTracker(id: string, userId: string, month?: string): Promise<{ scope: 'month' | 'all' }> {
+  const existing = await getSingleTracker(id, userId);
+
   if (month && MONTH_RE.test(month)) {
-    const existing = await getSingleTracker(id, userId);
-    if (existing.only_month === month) {
-      await deleteTracker(id, userId);
+    const monthLogs = await fetchTrackerLogs(id, userId, month);
+    const niceMonth = formatMonthLabel(month);
+    const wasOnlyMonth = existing.only_month === month;
+
+    await archiveCustomRecycleEntry({
+      sourceTable: 'habit_tracker_month',
+      entityType: 'monthly tracker',
+      originalId: existing.id,
+      title: `${existing.title} (${niceMonth})`,
+      subtitle: `${existing.item_type} · Removed from ${niceMonth} only${monthLogs.length ? ` · ${monthLogs.length} check-in${monthLogs.length === 1 ? '' : 's'}` : ''}`,
+      payload: { tracker: existing, month, was_only_month: wasOnlyMonth },
+      relatedData: { logs: monthLogs },
+      userId,
+    });
+
+    if (wasOnlyMonth) {
+      await permanentlyPurgeTracker(id, userId);
       return { scope: 'month' };
     }
     const nextExcluded = [...new Set([...existing.excluded_months, month])].sort();
@@ -381,6 +433,23 @@ export async function deleteTracker(id: string, userId: string, month?: string):
     return { scope: 'month' };
   }
 
+  const allLogs = await fetchTrackerLogs(id, userId);
+  await archiveCustomRecycleEntry({
+    sourceTable: 'habit_trackers',
+    entityType: 'daily tracker',
+    originalId: existing.id,
+    title: existing.title,
+    subtitle: `${existing.item_type} · All months${allLogs.length ? ` · ${allLogs.length} check-in${allLogs.length === 1 ? '' : 's'}` : ''}`,
+    payload: existing as unknown as Record<string, unknown>,
+    relatedData: { logs: allLogs },
+    userId,
+  });
+
+  await permanentlyPurgeTracker(id, userId);
+  return { scope: 'all' };
+}
+
+async function permanentlyPurgeTracker(id: string, userId: string): Promise<void> {
   const db = getAdmin();
   if (await hasDedicatedTables()) {
     const { data, error } = await db
@@ -392,7 +461,7 @@ export async function deleteTracker(id: string, userId: string, month?: string):
       .maybeSingle();
     if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
     if (!data) notFound('Tracker not found');
-    return { scope: 'all' };
+    return;
   }
 
   await db.from('activity_logs').delete().eq('user_id', userId).eq('action', FALLBACK_LOG_ACTION).eq('entity_id', id);
@@ -406,7 +475,6 @@ export async function deleteTracker(id: string, userId: string, month?: string):
     .maybeSingle();
   if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
   if (!data) notFound('Tracker not found');
-  return { scope: 'all' };
 }
 
 /** Restores a previously month-removed tracker back into `month` (YYYY-MM). */

@@ -36,6 +36,8 @@ const GROUP_STYLE: Record<string, { bg: string; color: string }> = {
   Business: { bg: '#e2e8f0', color: '#0f172a' },
   Focus: { bg: '#ccfbf1', color: '#0f766e' },
   Achievements: { bg: '#fef9c3', color: '#a16207' },
+  Tracker: { bg: '#ecfccb', color: '#3f6212' },
+  University: { bg: '#e0e7ff', color: '#3730a3' },
 };
 
 function timeAgo(iso: string): string {
@@ -65,6 +67,7 @@ function summarizeRelated(related?: Record<string, unknown>): string | null {
   check('tags', 'tag', 'tags');
   check('research_experiments', 'experiment', 'experiments');
   check('linked_task_ids', 'linked task', 'linked tasks');
+  check('logs', 'daily check-in', 'daily check-ins');
   return chips.length ? `Includes ${chips.join(', ')}` : null;
 }
 
@@ -99,8 +102,8 @@ function RecycleBinPageContent() {
   }, [items]);
 
   const availableGroups = useMemo(() => {
-    const base = ['All', 'Projects', 'Tasks', 'Notes', 'Goals', 'Calendar', 'Learning', 'Research', 'Achievements', 'Focus'];
-    if (isOwner || (groupCounts.Business ?? 0) > 0) base.splice(8, 0, 'Business');
+    const base = ['All', 'Projects', 'Tasks', 'Tracker', 'University', 'Notes', 'Goals', 'Calendar', 'Learning', 'Research', 'Achievements', 'Focus'];
+    if (isOwner || (groupCounts.Business ?? 0) > 0) base.splice(10, 0, 'Business');
     return base.filter((g) => g === 'All' || (groupCounts[g] ?? 0) > 0);
   }, [isOwner, groupCounts]);
 

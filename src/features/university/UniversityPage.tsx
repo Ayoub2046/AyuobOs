@@ -363,7 +363,11 @@ function UniversityPageContent() {
       const res = await api.post<{ deleted: number }>('/api/university/bulk-delete', { ids: selection.selectedIds });
       if (activeVideoId && selection.selectedSet.has(activeVideoId)) setActiveVideoId(null);
       selection.clear();
-      toast.success(`Deleted ${res.deleted} item${res.deleted === 1 ? '' : 's'}`);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('ayuob:refresh-counts'));
+      toast.success(
+        `Moved ${res.deleted} item${res.deleted === 1 ? '' : 's'} to Recycle Bin`,
+        'You can restore them anytime from Recycle Bin.',
+      );
       await loadItems();
     } catch (err) {
       toast.error('Could not delete selected items', err instanceof Error ? err.message : undefined);
@@ -533,7 +537,7 @@ function UniversityPageContent() {
           selection={selection}
           itemLabel={`${activeSingular.toLowerCase()}s`}
           busy={bulkBusy}
-          archivesToRecycleBin={false}
+          archivesToRecycleBin
           onDeleteSelected={deleteSelected}
           className="mb-3"
         />
@@ -742,12 +746,14 @@ function UniversityPageContent() {
                           </div>
                         </div>
                         <ConfirmDialog
-                          title="Delete video?"
-                          message={`Remove "${vid.title}" from your video library?`}
+                          title="Move video to Recycle Bin?"
+                          message={`Move "${vid.title}" to your Recycle Bin? You can restore it anytime.`}
                           danger
+                          confirmLabel="Move to Recycle Bin"
                           onConfirm={async () => {
                             await api.del(`/api/university/${vid.id}`);
                             if (activeVideoId === vid.id) setActiveVideoId(null);
+                            toast.success('Moved to Recycle Bin', vid.title);
                             await loadItems();
                           }}
                           trigger={(open) => (
@@ -824,13 +830,14 @@ function UniversityPageContent() {
                         <i className="bi bi-pencil" style={{ fontSize: '0.8rem' }} />
                       </button>
                       <ConfirmDialog
-                        title={`Delete ${activeSingular.toLowerCase()}?`}
-                        message={`Remove "${item.title}"?`}
+                        title={`Move ${activeSingular.toLowerCase()} to Recycle Bin?`}
+                        message={`Move "${item.title}" to your Recycle Bin so you can restore it anytime?`}
                         danger
+                        confirmLabel="Move to Recycle Bin"
                         onConfirm={async () => {
                           await api.del(`/api/university/${item.id}`);
                           await loadItems();
-                          toast.success('Deleted');
+                          toast.success('Moved to Recycle Bin', item.title);
                         }}
                         trigger={(open) => (
                           <button

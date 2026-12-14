@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getAdmin } from './supabase.js';
 import { AppError, notFound } from '../utils/response.js';
+import { archiveCustomRecycleEntry } from './recycleBin.js';
 
 export type UniversityItemType = 'assignment' | 'presentation' | 'project' | 'video';
 
@@ -267,6 +268,22 @@ export async function deleteUniversityItems(ids: string[], userId: string): Prom
   const uniqueIds = [...new Set(ids.filter(Boolean))];
   if (!uniqueIds.length) return { deleted: 0 };
   const db = getAdmin();
+
+  // Archive every deleted University Hub item into Recycle Bin first
+  const allOwned = await listUniversityItems(userId);
+  const toArchive = allOwned.filter((item) => uniqueIds.includes(item.id));
+  for (const item of toArchive) {
+    await archiveCustomRecycleEntry({
+      sourceTable: 'university_items',
+      entityType: 'university item',
+      originalId: item.id,
+      title: item.title,
+      subtitle: `${item.item_type} · ${item.course_name}${item.semester ? ` · ${item.semester}` : ''}`,
+      payload: item as unknown as Record<string, unknown>,
+      relatedData: {},
+      userId,
+    });
+  }
 
   if (await hasDedicatedTable()) {
     const { data, error } = await db

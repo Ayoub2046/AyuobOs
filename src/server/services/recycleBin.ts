@@ -6,7 +6,7 @@ import { logActivity } from '../utils/activity.js';
 export interface RestorableTableMeta {
   entityType: string;
   label: string;
-  group: 'Projects' | 'Tasks' | 'Calendar' | 'Goals' | 'Learning' | 'Research' | 'Notes' | 'Business' | 'Focus' | 'Achievements';
+  group: 'Projects' | 'Tasks' | 'Calendar' | 'Goals' | 'Learning' | 'Research' | 'Notes' | 'Business' | 'Focus' | 'Achievements' | 'Tracker' | 'University';
   icon: string;
   hrefPrefix?: string;
   nullableParentFks?: Array<{ column: string; table: string }>;
@@ -174,6 +174,27 @@ export const RESTORABLE_TABLES: Record<string, RestorableTableMeta> = {
     icon: 'bi-trophy-fill',
     hrefPrefix: '/achievements',
   },
+  habit_trackers: {
+    entityType: 'daily tracker',
+    label: 'Daily Tracker',
+    group: 'Tracker',
+    icon: 'bi-calendar2-check-fill',
+    hrefPrefix: '/tracker',
+  },
+  habit_tracker_month: {
+    entityType: 'monthly tracker',
+    label: 'Monthly Tracker',
+    group: 'Tracker',
+    icon: 'bi-calendar-minus',
+    hrefPrefix: '/tracker',
+  },
+  university_items: {
+    entityType: 'university item',
+    label: 'University Item',
+    group: 'University',
+    icon: 'bi-bank2',
+    hrefPrefix: '/university',
+  },
 };
 
 export interface RecycleBinEntry {
@@ -333,18 +354,42 @@ export async function archiveBeforeDelete(
   const subtitle = deriveSubtitle(table, record);
   const relatedData = await collectRelatedData(table, record, userId);
 
+  return archiveCustomRecycleEntry({
+    sourceTable: table,
+    entityType: meta.entityType,
+    originalId,
+    title,
+    subtitle,
+    payload: record,
+    relatedData,
+    userId,
+  });
+}
+
+/** Archives a custom snapshot (e.g. Daily Tracker month removal or University Hub item) into Recycle Bin. */
+export async function archiveCustomRecycleEntry(params: {
+  sourceTable: string;
+  entityType: string;
+  originalId: string;
+  title: string;
+  subtitle: string | null;
+  payload: Record<string, unknown>;
+  relatedData?: Record<string, unknown>;
+  userId: string;
+}): Promise<boolean> {
+  const { sourceTable, entityType, originalId, title, subtitle, payload, relatedData = {}, userId } = params;
   const db = getAdmin();
   const dedicated = await useDedicatedTable();
 
   if (dedicated) {
     const { error } = await db.from('recycle_bin').insert({
       user_id: userId,
-      source_table: table,
-      entity_type: meta.entityType,
+      source_table: sourceTable,
+      entity_type: entityType,
       original_id: originalId,
       title,
       subtitle,
-      payload: record,
+      payload,
       related_data: relatedData,
     });
     if (!error) return true;
@@ -355,18 +400,17 @@ export async function archiveBeforeDelete(
     }
   }
 
-  // Zero-migration Supabase Postgres fallback in activity_logs (filtered out of normal activity feeds)
   const { error: fallbackErr } = await db.from('activity_logs').insert({
     user_id: userId,
     action: 'recycle_bin',
-    entity_type: meta.entityType,
+    entity_type: entityType,
     entity_id: originalId,
     metadata: {
-      source_table: table,
-      entity_type: meta.entityType,
+      source_table: sourceTable,
+      entity_type: entityType,
       title,
       subtitle,
-      payload: record,
+      payload,
       related_data: relatedData,
     },
   });
@@ -583,6 +627,113 @@ export async function restoreRecycleBinItem(
   const meta = RESTORABLE_TABLES[entry.source_table];
   if (!meta) {
     throw new AppError('This record type cannot be restored.', 400, 'UNSUPPORTED_RESTORE');
+  }
+
+  // Custom restore flows for dual-storage Tracker and University Hub modules
+  if (entry.source_table === 'habit_tracker_month' || entry.source_table === 'habit_trackers') {
+    const trackerStore = await import('./trackerStore.js');
+    const logs = Array.isArray(entry.related_data?.logs)
+      ? (entry.related_data.logs as Array<{ log_date?: string }>)
+      : [];
+    let restoredId = entry.original_id;
+
+    if (entry.source_table === 'habit_tracker_month') {
+      const month = String(entry.payload.month ?? '');
+      const snap = (entry.payload.tracker as Record<string, unknown>) ?? {};
+      const wasOnlyMonth = Boolean(entry.payload.was_only_month);
+      try {
+        const restored = await trackerStore.restoreTrackerForMonth(entry.original_id, userId, month);
+        restoredId = restored.id;
+      } catch {
+        const recreated = await trackerStore.createTracker(userId, {
+          title: String(snap.title ?? entry.title),
+          item_type: (['project', 'lesson', 'habit'].includes(String(snap.item_type))
+            ? String(snap.item_type)
+            : 'project') as 'project' | 'lesson' | 'habit',
+          project_id: typeof snap.project_id === 'string' ? snap.project_id : null,
+          course_id: typeof snap.course_id === 'string' ? snap.course_id : null,
+          learning_path_id: typeof snap.learning_path_id === 'string' ? snap.learning_path_id : null,
+          color: typeof snap.color === 'string' ? snap.color : '#22c55e',
+          assigned_days: Array.isArray(snap.assigned_days) ? (snap.assigned_days as number[]) : [0, 1, 2, 3, 4, 5, 6],
+          monthly_target: Number(snap.monthly_target) || 20,
+          only_month: wasOnlyMonth && month ? month : null,
+        });
+        restoredId = recreated.id;
+      }
+    } else {
+      const snap = entry.payload;
+      const recreated = await trackerStore.createTracker(userId, {
+        title: String(snap.title ?? entry.title),
+        item_type: (['project', 'lesson', 'habit'].includes(String(snap.item_type))
+          ? String(snap.item_type)
+          : 'project') as 'project' | 'lesson' | 'habit',
+        project_id: typeof snap.project_id === 'string' ? snap.project_id : null,
+        course_id: typeof snap.course_id === 'string' ? snap.course_id : null,
+        learning_path_id: typeof snap.learning_path_id === 'string' ? snap.learning_path_id : null,
+        color: typeof snap.color === 'string' ? snap.color : '#22c55e',
+        assigned_days: Array.isArray(snap.assigned_days) ? (snap.assigned_days as number[]) : [0, 1, 2, 3, 4, 5, 6],
+        monthly_target: Number(snap.monthly_target) || 20,
+        only_month: typeof snap.only_month === 'string' ? snap.only_month : null,
+      });
+      if (Array.isArray(snap.excluded_months) && snap.excluded_months.length > 0) {
+        await trackerStore.updateTracker(recreated.id, userId, {
+          excluded_months: snap.excluded_months as string[],
+        });
+      }
+      restoredId = recreated.id;
+    }
+
+    for (const log of logs) {
+      if (typeof log.log_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(log.log_date)) {
+        await trackerStore.toggleTrackerDay(restoredId, log.log_date, userId, true).catch(() => undefined);
+      }
+    }
+
+    await removeEntryRecord(itemId, userId, storage);
+    logActivity(req, 'restore', entry.entity_type, restoredId, { title: entry.title });
+    return {
+      restored: true,
+      id: restoredId,
+      source_table: entry.source_table,
+      entity_type: entry.entity_type,
+      label: entry.label,
+      title: entry.title,
+    };
+  }
+
+  if (entry.source_table === 'university_items') {
+    const uniStore = await import('./universityStore.js');
+    const snap = entry.payload;
+    const recreated = await uniStore.createUniversityItem(userId, {
+      item_type: (['assignment', 'presentation', 'project', 'video'].includes(String(snap.item_type))
+        ? String(snap.item_type)
+        : 'assignment') as 'assignment' | 'presentation' | 'project' | 'video',
+      title: String(snap.title ?? entry.title),
+      course_name: typeof snap.course_name === 'string' ? snap.course_name : 'General',
+      semester: typeof snap.semester === 'string' ? snap.semester : null,
+      description: typeof snap.description === 'string' ? snap.description : null,
+      status: typeof snap.status === 'string' ? snap.status : 'Pending',
+      due_date: typeof snap.due_date === 'string' ? snap.due_date : null,
+      grade: typeof snap.grade === 'string' ? snap.grade : null,
+      external_url: typeof snap.external_url === 'string' ? snap.external_url : null,
+      youtube_url: typeof snap.youtube_url === 'string' ? snap.youtube_url : null,
+      file_path: typeof snap.file_path === 'string' ? snap.file_path : null,
+      file_name: typeof snap.file_name === 'string' ? snap.file_name : null,
+      progress: Number(snap.progress) || 0,
+      watched: Boolean(snap.watched),
+      study_notes: typeof snap.study_notes === 'string' ? snap.study_notes : null,
+      tags: Array.isArray(snap.tags) ? (snap.tags as string[]) : [],
+    });
+    await removeEntryRecord(itemId, userId, storage);
+    logActivity(req, 'restore', entry.entity_type, recreated.id, { title: entry.title });
+    return {
+      restored: true,
+      id: recreated.id,
+      source_table: entry.source_table,
+      entity_type: entry.entity_type,
+      label: entry.label,
+      title: entry.title,
+    };
   }
 
   const db = getAdmin();
