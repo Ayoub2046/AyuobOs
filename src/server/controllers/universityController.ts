@@ -5,6 +5,7 @@ import {
   createUniversityItem,
   deleteUniversityItems,
   listUniversityItems,
+  syncVideoNoteToNotes,
   updateUniversityItem,
 } from '../services/universityStore.js';
 import { ensureFilesBucket, getAdmin } from '../services/supabase.js';
@@ -51,6 +52,19 @@ export const universityController = {
     const values = parse(itemUpdateSchema, req.body);
     const updated = await updateUniversityItem(id, req.userId, values);
     ok(res, updated);
+  },
+
+  async syncNote(req: Request, res: Response) {
+    const id = parseId(req.params.id);
+    const body = parse(
+      z.object({
+        study_notes: z.string().max(30000).default(''),
+        category: z.string().trim().max(40).optional(),
+      }),
+      req.body,
+    );
+    const result = await syncVideoNoteToNotes(id, req.userId, body.study_notes, body.category);
+    ok(res, result);
   },
 
   async remove(req: Request, res: Response) {

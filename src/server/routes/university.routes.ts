@@ -10,4 +10,5 @@ universityRouter.post('/bulk-delete', asyncHandler(universityController.bulkDele
 universityRouter.post('/file-upload-url', asyncHandler(universityController.fileUploadUrl));
 universityRouter.get('/file-url', asyncHandler(universityController.fileDownloadUrl));
 universityRouter.patch('/:id', asyncHandler(universityController.update));
+universityRouter.post('/:id/sync-note', asyncHandler(universityController.syncNote));
 universityRouter.delete('/:id', asyncHandler(universityController.remove));

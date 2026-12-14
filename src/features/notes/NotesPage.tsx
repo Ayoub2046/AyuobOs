@@ -108,6 +108,12 @@ function timeAgo(iso: string): string {
   return days === 1 ? '1d ago' : `${days}d ago`;
 }
 
+function extractNoteYouTubeId(content: string | null | undefined): string | null {
+  if (!content) return null;
+  const match = content.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  return match ? match[1] : null;
+}
+
 export default function NotesPage() {
   return (
     <ProtectedRoute>
@@ -128,6 +134,7 @@ function NotesPageContent() {
   const [activeTag, setActiveTag] = useState('');
   const [sortBy, setSortBy] = useState<'latest' | 'oldest' | 'title'>('latest');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showNoteVideo, setShowNoteVideo] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -137,7 +144,13 @@ function NotesPageContent() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('new') === '1') setForm({ ...empty });
+    const noteParam = params.get('note');
+    if (noteParam) setSelectedId(noteParam);
   }, []);
+
+  useEffect(() => {
+    setShowNoteVideo(false);
+  }, [selectedId]);
 
   const counts = useMemo(() => {
     const active = notes.items.filter((n) => !n.archived);
@@ -616,6 +629,45 @@ function NotesPageContent() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Matched YouTube Video Player when this note is synced from a video */}
+                  {(() => {
+                    const ytId = extractNoteYouTubeId(selectedNote.content);
+                    if (!ytId) return null;
+                    return (
+                      <div className="mb-3 p-3 rounded-4" style={{ background: 'var(--ayuob-soft)', border: '1px solid var(--ayuob-border)' }}>
+                        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                          <div className="d-flex align-items-center gap-2 small fw-bold">
+                            <i className="bi bi-youtube text-danger" style={{ fontSize: '1.1rem' }} />
+                            <span>Linked YouTube Lecture</span>
+                          </div>
+                          <div className="d-flex align-items-center gap-2">
+                            <button
+                              type="button"
+                              className="proj-soft-lime-btn py-1"
+                              onClick={() => setShowNoteVideo((v) => !v)}
+                            >
+                              <i className={`bi ${showNoteVideo ? 'bi-eye-slash' : 'bi-play-fill'}`} />
+                              <span>{showNoteVideo ? 'Hide Player' : 'Watch Here'}</span>
+                            </button>
+                            <a href="/university?tab=video" className="btn btn-sm btn-outline-secondary rounded-pill py-0 px-2" style={{ fontSize: '0.72rem' }}>
+                              Video Studio →
+                            </a>
+                          </div>
+                        </div>
+                        {showNoteVideo && (
+                          <div className="yt-player-frame rounded-3 overflow-hidden mt-3">
+                            <iframe
+                              src={`https://www.youtube-nocookie.com/embed/${ytId}?rel=0`}
+                              title={selectedNote.title}
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                              allowFullScreen
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Stylized Category Cover Banner */}
                   <div

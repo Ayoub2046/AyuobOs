@@ -31,6 +31,7 @@ interface UniversityItem {
   progress: number;
   watched: boolean;
   study_notes: string | null;
+  linked_note_id?: string | null;
   tags: string[];
   created_at: string;
   updated_at: string;
@@ -88,11 +89,13 @@ function UniversityPageContent() {
   const [search, setSearch] = useState('');
   const [courseFilter, setCourseFilter] = useState('');
 
-  // Video player active item + live study notes
+  // Video player active item + live study notes synced with Notes
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
   const [notesDirty, setNotesDirty] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
+  const [syncToNotes, setSyncToNotes] = useState(true);
+  const [noteCategory, setNoteCategory] = useState<string>('');
 
   // Add / Edit Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -333,10 +336,26 @@ function UniversityPageContent() {
     if (!activeVideo) return;
     try {
       setSavingNotes(true);
-      await api.patch(`/api/university/${activeVideo.id}`, { study_notes: notesDraft });
-      setItems((prev) => prev.map((it) => (it.id === activeVideo.id ? { ...it, study_notes: notesDraft } : it)));
-      setNotesDirty(false);
-      toast.success('Study notes saved');
+      if (syncToNotes) {
+        const res = await api.post<{ item: UniversityItem; note_id: string; created: boolean }>(
+          `/api/university/${activeVideo.id}/sync-note`,
+          {
+            study_notes: notesDraft,
+            ...(noteCategory ? { category: noteCategory } : {}),
+          },
+        );
+        setItems((prev) => prev.map((it) => (it.id === activeVideo.id ? res.item : it)));
+        setNotesDirty(false);
+        toast.success(
+          res.created ? 'Saved directly to Notes!' : 'Video Note updated in Notes!',
+          `Tagged #Video Notes inside your Notes section.`,
+        );
+      } else {
+        await api.patch(`/api/university/${activeVideo.id}`, { study_notes: notesDraft });
+        setItems((prev) => prev.map((it) => (it.id === activeVideo.id ? { ...it, study_notes: notesDraft } : it)));
+        setNotesDirty(false);
+        toast.success('Video notes saved');
+      }
     } catch (err) {
       toast.error('Could not save notes', err instanceof Error ? err.message : undefined);
     } finally {
@@ -648,30 +667,86 @@ function UniversityPageContent() {
                     </div>
                   </div>
 
-                  {/* Live Study Notes while watching */}
+                  {/* Live Study Notes synced directly with main Notes */}
                   <div className="dash-card">
-                    <div className="d-flex justify-content-between align-items-center mb-2">
-                      <div className="d-flex align-items-center gap-2 fw-bold">
+                    <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                      <div className="d-flex flex-wrap align-items-center gap-2 fw-bold">
                         <i className="bi bi-journal-text text-primary" />
                         <span>Video Study Notes</span>
+                        {activeVideo.linked_note_id && (
+                          <span className="proj-meta-pill" style={{ background: '#dcfce7', color: '#15803d', fontSize: '0.68rem', padding: '2px 9px' }}>
+                            <i className="bi bi-check-circle-fill" />
+                            Matched in Notes
+                          </span>
+                        )}
+                        {notesDirty && <span className="badge bg-warning-subtle text-warning-emphasis">Unsaved</span>}
                       </div>
-                      {notesDirty && <span className="badge bg-warning-subtle text-warning-emphasis">Unsaved</span>}
+
+                      {activeVideo.linked_note_id && (
+                        <a
+                          href={`/notes?note=${activeVideo.linked_note_id}`}
+                          className="proj-soft-lime-btn py-1 text-decoration-none"
+                        >
+                          <i className="bi bi-journal-arrow-up" />
+                          <span>Open in Notes →</span>
+                        </a>
+                      )}
                     </div>
+
                     <form onSubmit={saveVideoStudyNotes}>
                       <textarea
                         rows={5}
-                        className="form-control mb-2"
-                        placeholder="Take timestamped study notes while watching this lecture (e.g. 12:40 — Key formula)…"
+                        className="form-control mb-3"
+                        placeholder="Take study notes while watching this lecture (e.g. 12:40 — Key formula). They will be stored directly inside your Notes page tagged #Video Notes!"
                         value={notesDraft}
                         onChange={(e) => {
                           setNotesDraft(e.target.value);
                           setNotesDirty(true);
                         }}
                       />
-                      <div className="d-flex justify-content-end">
-                        <button type="submit" className="proj-lime-btn" disabled={savingNotes || !notesDirty}>
-                          <i className="bi bi-check2" />
-                          <span>{savingNotes ? 'Saving…' : 'Save Study Notes'}</span>
+
+                      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div className="d-flex flex-wrap align-items-center gap-3">
+                          <label className="form-check form-switch d-inline-flex align-items-center gap-2 mb-0 small fw-semibold" style={{ cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              className="form-check-input m-0"
+                              checked={syncToNotes}
+                              onChange={(e) => setSyncToNotes(e.target.checked)}
+                            />
+                            <span>Store directly in Notes</span>
+                          </label>
+
+                          {syncToNotes && (
+                            <select
+                              className="form-select form-select-sm w-auto rounded-pill"
+                              aria-label="Note category"
+                              value={noteCategory}
+                              onChange={(e) => setNoteCategory(e.target.value)}
+                            >
+                              <option value="">Auto Category</option>
+                              {['Academic', 'Technical', 'Research', 'Business', 'Personal', 'Ideas', 'Meeting'].map((c) => (
+                                <option key={c} value={c}>{c}</option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+
+                        <button
+                          type="submit"
+                          className="proj-lime-btn"
+                          disabled={savingNotes || (!notesDirty && Boolean(activeVideo.linked_note_id) && syncToNotes)}
+                        >
+                          <i className={`bi ${syncToNotes ? 'bi-journal-check' : 'bi-check2'}`} />
+                          <span>
+                            {savingNotes
+                              ? 'Saving…'
+                              : syncToNotes
+                                ? activeVideo.linked_note_id
+                                  ? 'Update in Notes'
+                                  : 'Save & Store in Notes'
+                                : 'Save Video Notes'}
+                          </span>
                         </button>
                       </div>
                     </form>

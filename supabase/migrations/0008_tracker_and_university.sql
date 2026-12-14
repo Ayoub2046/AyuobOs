@@ -53,6 +53,7 @@ create table if not exists public.university_items (
   progress integer not null default 0 check (progress between 0 and 100),
   watched boolean not null default false,
   study_notes text,
+  linked_note_id uuid references public.notes(id) on delete set null,
   tags text[] not null default '{}',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

@@ -24,6 +24,7 @@ export interface UniversityItemRecord {
   progress: number;
   watched: boolean;
   study_notes: string | null;
+  linked_note_id: string | null;
   tags: string[];
   created_at: string;
   updated_at: string;
@@ -106,6 +107,7 @@ function normalizeItem(row: Record<string, unknown>, idOverride?: string, create
     progress: Math.min(100, Math.max(0, Number(row.progress) || 0)),
     watched: Boolean(row.watched),
     study_notes: typeof row.study_notes === 'string' ? row.study_notes : null,
+    linked_note_id: typeof row.linked_note_id === 'string' && row.linked_note_id.trim() ? row.linked_note_id.trim() : null,
     tags: Array.isArray(row.tags) ? (row.tags as unknown[]).map(String).filter(Boolean) : [],
     created_at: createdAtOverride ?? String(row.created_at ?? new Date().toISOString()),
     updated_at: String(row.updated_at ?? createdAtOverride ?? new Date().toISOString()),
@@ -183,6 +185,7 @@ export async function createUniversityItem(
     progress: Math.min(100, Math.max(0, Number(input.progress) || 0)),
     watched: Boolean(input.watched),
     study_notes: input.study_notes ?? null,
+    linked_note_id: input.linked_note_id || null,
     tags: Array.isArray(input.tags) ? [...new Set(input.tags.map((t) => t.trim()).filter(Boolean))] : [],
   };
 
@@ -306,3 +309,130 @@ export async function deleteUniversityItems(ids: string[], userId: string): Prom
   if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
   return { deleted: data?.length ?? 0 };
 }
+
+const VALID_NOTE_CATEGORIES = new Set(['Personal', 'Technical', 'Academic', 'Research', 'Business', 'Meeting', 'Ideas']);
+
+function inferNoteCategory(courseName: string, requested?: string): string {
+  if (requested && VALID_NOTE_CATEGORIES.has(requested)) return requested;
+  const c = (courseName || '').toLowerCase();
+  if (c.includes('research') || c.includes('paper') || c.includes('thesis')) return 'Research';
+  if (c.includes('code') || c.includes('dev') || c.includes('ai') || c.includes('ml') || c.includes('cs') || c.includes('computer') || c.includes('python') || c.includes('software')) {
+    return 'Technical';
+  }
+  if (c.includes('business') || c.includes('startup') || c.includes('finance')) return 'Business';
+  return 'Academic';
+}
+
+function buildSyncedVideoNoteMarkdown(item: UniversityItemRecord, studyNotes: string): string {
+  const headerLines: string[] = [];
+  if (item.youtube_url) {
+    headerLines.push(`> **YouTube Video:** [${item.title}](${item.youtube_url})`);
+  } else {
+    headerLines.push(`> **Video Lecture:** ${item.title}`);
+  }
+  if (item.course_name) {
+    headerLines.push(`> **Course:** ${item.course_name}${item.semester ? ` · ${item.semester}` : ''}`);
+  }
+  const body = studyNotes.trim();
+  return `${headerLines.join('\n')}\n\n---\n\n${body}`;
+}
+
+/**
+ * Saves study_notes on a University Hub video AND creates or updates a matched Note directly inside `public.notes`
+ * (plus `note_tags`), linking them via `linked_note_id` so they stay matched without duplicates.
+ */
+export async function syncVideoNoteToNotes(
+  itemId: string,
+  userId: string,
+  studyNotes: string,
+  categoryOverride?: string,
+): Promise<{ item: UniversityItemRecord; note_id: string; created: boolean }> {
+  const all = await listUniversityItems(userId);
+  const current = all.find((x) => x.id === itemId);
+  if (!current) notFound('Video not found');
+
+  const db = getAdmin();
+  const noteTitle = `${current.title} — Video Notes`.slice(0, 290);
+  const noteCategory = inferNoteCategory(current.course_name, categoryOverride);
+  const noteContent = buildSyncedVideoNoteMarkdown(current, studyNotes);
+
+  const rawTags = [
+    'Video Notes',
+    ...(current.course_name && current.course_name !== 'General' ? [current.course_name.slice(0, 38)] : []),
+    ...(current.tags ?? []),
+  ];
+  const noteTags = [...new Set(rawTags.map((t) => t.trim()).filter((t) => t.length >= 1 && t.length <= 40))].slice(0, 8);
+
+  let noteId: string | null = null;
+  let created = false;
+
+  // Check if previously linked note still exists for this user
+  if (current.linked_note_id) {
+    const { data: existingNote } = await db
+      .from('notes')
+      .select('id')
+      .eq('id', current.linked_note_id)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (existingNote?.id) {
+      noteId = String(existingNote.id);
+    }
+  }
+
+  // Also check by exact title if not yet linked (prevents duplicates if user clicks multiple times)
+  if (!noteId) {
+    const { data: byTitle } = await db
+      .from('notes')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('title', noteTitle)
+      .maybeSingle();
+    if (byTitle?.id) {
+      noteId = String(byTitle.id);
+    }
+  }
+
+  if (noteId) {
+    const { error: updErr } = await db
+      .from('notes')
+      .update({
+        title: noteTitle,
+        content: noteContent,
+        category: noteCategory,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', noteId)
+      .eq('user_id', userId);
+    if (updErr) throw new AppError(updErr.message, 400, 'DATABASE_ERROR');
+  } else {
+    const { data: inserted, error: insErr } = await db
+      .from('notes')
+      .insert({
+        user_id: userId,
+        title: noteTitle,
+        content: noteContent,
+        category: noteCategory,
+        pinned: false,
+        archived: false,
+      })
+      .select('id')
+      .single();
+    if (insErr || !inserted) throw new AppError(insErr?.message || 'Could not create note', 400, 'DATABASE_ERROR');
+    noteId = String(inserted.id);
+    created = true;
+  }
+
+  // Sync tags cleanly on the linked note
+  await db.from('note_tags').delete().eq('note_id', noteId).eq('user_id', userId);
+  if (noteTags.length) {
+    await db.from('note_tags').insert(noteTags.map((tag) => ({ user_id: userId, note_id: noteId, tag })));
+  }
+
+  const updatedItem = await updateUniversityItem(itemId, userId, {
+    study_notes: studyNotes,
+    linked_note_id: noteId,
+  });
+
+  return { item: updatedItem, note_id: noteId, created };
+}
+
