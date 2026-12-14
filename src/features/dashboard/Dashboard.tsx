@@ -186,6 +186,7 @@ function TechDashboard() {
   const toast = useToast();
   const [now, setNow] = useState<Date | null>(null);
   const [windowDays, setWindowDays] = useState(7);
+  const [taskTab, setTaskTab] = useState<'today' | 'active' | 'overdue'>('today');
 
   const eventWindow = useMemo(() => {
     const start = new Date();
@@ -225,17 +226,56 @@ function TechDashboard() {
     return keys.reduce((sum, k) => sum + (daily[k] ?? 0), 0);
   }, [daily]);
 
-  const todayTasks = useMemo(() => {
-    const matched = tasks.items.filter((t) => {
-      if (t.status === 'Cancelled') return false;
-      const completedToday = t.status === 'Completed' && t.completed_at?.slice(0, 10) === today;
-      const scheduledToday = t.due_date === today || t.start_date === today;
-      return completedToday || scheduledToday;
-    });
-    return matched
-      .sort((a, b) => Number(a.status === 'Completed') - Number(b.status === 'Completed'))
-      .slice(0, 5);
+  const taskBuckets = useMemo(() => {
+    const prioRank: Record<string, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+    const dateOnly = (v?: string | null) => (typeof v === 'string' && v.length >= 10 ? v.slice(0, 10) : '');
+
+    const sortTasks = (list: Task[]) =>
+      [...list].sort((a, b) => {
+        const aDone = a.status === 'Completed' ? 1 : 0;
+        const bDone = b.status === 'Completed' ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+        const aDue = dateOnly(a.due_date);
+        const bDue = dateOnly(b.due_date);
+        if (aDue && bDue && aDue !== bDue) return aDue.localeCompare(bDue);
+        if (aDue && !bDue) return -1;
+        if (!aDue && bDue) return 1;
+        return (prioRank[a.priority] ?? 2) - (prioRank[b.priority] ?? 2);
+      });
+
+    const active = sortTasks(
+      tasks.items.filter((t) => t.status !== 'Completed' && t.status !== 'Cancelled'),
+    );
+
+    const overdue = sortTasks(
+      active.filter((t) => {
+        const d = dateOnly(t.due_date);
+        return Boolean(d && d < today);
+      }),
+    );
+
+    const todayList = sortTasks(
+      tasks.items.filter((t) => {
+        if (t.status === 'Cancelled') return false;
+        const due = dateOnly(t.due_date);
+        const start = dateOnly(t.start_date);
+        const completedToday = t.status === 'Completed' && dateOnly(t.completed_at) === today;
+        const dueOrStartToday = due === today || start === today;
+        const isOverdueActive = t.status !== 'Completed' && Boolean(due && due < today);
+        const isInWork = t.status === 'In Progress' || t.status === 'Review';
+        return completedToday || dueOrStartToday || isOverdueActive || isInWork;
+      }),
+    );
+
+    return { today: todayList, active, overdue };
   }, [tasks.items, today]);
+
+  const showingFallbackActive = taskTab === 'today' && taskBuckets.today.length === 0 && taskBuckets.active.length > 0;
+  const visibleDashboardTasks = useMemo(() => {
+    if (taskTab === 'active' || showingFallbackActive) return taskBuckets.active.slice(0, 15);
+    if (taskTab === 'overdue') return taskBuckets.overdue.slice(0, 15);
+    return taskBuckets.today.slice(0, 15);
+  }, [taskTab, showingFallbackActive, taskBuckets]);
 
   const activeProjects = useMemo(
     () => projects.items.filter((p) => !['Completed', 'Archived'].includes(p.status)).slice(0, 4),
@@ -401,7 +441,7 @@ function TechDashboard() {
 
         <div className="col-12 col-md-6 col-xl-4">
           <div className="dash-card h-100 d-flex flex-column">
-            <div className="dash-card-head">
+            <div className="dash-card-head mb-2">
               <h3 className="dash-card-title"><i className="bi bi-check-circle-fill text-success" />Today&apos;s Tasks</h3>
               <div className="d-flex align-items-center gap-2">
                 <button
@@ -422,11 +462,33 @@ function TechDashboard() {
                 <a className="dash-link" href="/tasks">View all →</a>
               </div>
             </div>
-            {tasks.loading ? <LoadingSkeleton rows={5} /> : tasks.error ? <ErrorBanner error={tasks.error} onRetry={() => void tasks.reload()} /> : todayTasks.length === 0 ? (
+
+            {/* Quick Tabs: Today / All Active / Overdue */}
+            {!tasks.loading && !tasks.error && (
+              <div className="d-flex flex-wrap align-items-center gap-1 pb-2 mb-2 border-bottom border-ayuob">
+                {([
+                  ['today', `Today (${taskBuckets.today.length})`],
+                  ['active', `All Active (${taskBuckets.active.length})`],
+                  ['overdue', `Overdue (${taskBuckets.overdue.length})`],
+                ] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`btn btn-sm rounded-pill px-2 py-0 fw-semibold ${taskTab === key ? 'btn-primary-ayuob' : 'btn-link text-muted-ayuob text-decoration-none'}`}
+                    style={{ fontSize: '0.7rem', height: 24 }}
+                    onClick={() => setTaskTab(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {tasks.loading ? <LoadingSkeleton rows={5} /> : tasks.error ? <ErrorBanner error={tasks.error} onRetry={() => void tasks.reload()} /> : visibleDashboardTasks.length === 0 ? (
               <EmptyState
                 icon="bi-check2-circle"
-                title="Nothing scheduled today"
-                message="Add a task or import your daily plan from Excel / CSV."
+                title={taskTab === 'overdue' ? 'No overdue tasks' : 'No active tasks yet'}
+                message={taskTab === 'overdue' ? 'Great job — nothing is past due.' : 'Add a task or import your daily plan from Excel / CSV.'}
                 action={(
                   <div className="d-flex flex-wrap justify-content-center gap-2">
                     <a className="btn btn-accent btn-sm fw-semibold text-decoration-none" href="/tasks/new">
@@ -456,24 +518,54 @@ function TechDashboard() {
               />
             ) : (
               <div className="d-flex flex-column flex-grow-1">
-                {todayTasks.map((t) => {
-                  const done = t.status === 'Completed';
-                  return (
-                    <div className={`dash-task-row d-flex align-items-center gap-2 ${done ? 'is-done' : ''}`} key={t.id}>
-                      <input
-                        type="checkbox"
-                        className="form-check-input m-0"
-                        checked={done}
-                        aria-label={done ? `Reopen ${t.title}` : `Complete ${t.title}`}
-                        onChange={() => void toggleTask(t)}
-                      />
-                      <a href={`/tasks/${t.id}`} className={`task-title small flex-grow-1 text-decoration-none text-reset text-truncate ${done ? 'text-decoration-line-through text-muted-ayuob' : 'fw-medium'}`}>
-                        {t.title}
-                      </a>
-                      {!done && <span className={`priority-pill ${priorityPill[t.priority] ?? 'priority-medium'}`}>{t.priority}</span>}
-                    </div>
-                  );
-                })}
+                {showingFallbackActive && (
+                  <div className="text-muted-ayuob mb-1 px-1" style={{ fontSize: '0.7rem' }}>
+                    <i className="bi bi-info-circle me-1 text-primary" />
+                    No tasks due strictly today — showing your active tasks:
+                  </div>
+                )}
+                <div className="d-flex flex-column" style={{ maxHeight: 280, overflowY: 'auto' }}>
+                  {visibleDashboardTasks.map((t) => {
+                    const done = t.status === 'Completed';
+                    const dueStr = t.due_date ? t.due_date.slice(0, 10) : '';
+                    const isOverdue = !done && Boolean(dueStr && dueStr < today);
+                    const isToday = Boolean(dueStr && dueStr === today);
+                    const dueLabel = dueStr
+                      ? isToday
+                        ? 'Today'
+                        : new Date(`${dueStr}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                      : '';
+                    return (
+                      <div className={`dash-task-row d-flex align-items-center gap-2 ${done ? 'is-done' : ''}`} key={t.id}>
+                        <input
+                          type="checkbox"
+                          className="form-check-input m-0 flex-shrink-0"
+                          checked={done}
+                          aria-label={done ? `Reopen ${t.title}` : `Complete ${t.title}`}
+                          onChange={() => void toggleTask(t)}
+                        />
+                        <a href={`/tasks/${t.id}`} className="flex-grow-1 min-w-0 text-decoration-none text-reset">
+                          <span className={`task-title d-block small text-truncate ${done ? 'text-decoration-line-through text-muted-ayuob' : 'fw-medium'}`}>
+                            {t.title}
+                          </span>
+                          {(dueLabel || t.status === 'In Progress' || t.status === 'Review') && (
+                            <span className="d-flex align-items-center gap-2" style={{ fontSize: '0.66rem' }}>
+                              {dueLabel && (
+                                <span className={isOverdue ? 'text-danger fw-semibold' : isToday ? 'text-success fw-semibold' : 'text-muted-ayuob'}>
+                                  {isOverdue ? `Overdue · ${dueLabel}` : dueLabel}
+                                </span>
+                              )}
+                              {(t.status === 'In Progress' || t.status === 'Review') && (
+                                <span className="text-primary fw-semibold">{t.status}</span>
+                              )}
+                            </span>
+                          )}
+                        </a>
+                        {!done && <span className={`priority-pill flex-shrink-0 ${priorityPill[t.priority] ?? 'priority-medium'}`}>{t.priority}</span>}
+                      </div>
+                    );
+                  })}
+                </div>
                 <div className="d-flex gap-2 mt-auto pt-2">
                   <a className="btn btn-outline-secondary btn-sm flex-grow-1 py-2 text-decoration-none" href="/tasks/new">
                     <i className="bi bi-plus-lg me-1" />Add task

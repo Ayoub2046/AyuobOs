@@ -116,11 +116,12 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
 
     for (const t of pendingTasks) {
       const due = t.due_date ? t.due_date.slice(0, 10) : '';
+      const start = t.start_date ? t.start_date.slice(0, 10) : '';
       if (due && due < todayKey) overdue.push(t);
-      if (!due || due === todayKey) today.push(t);
-      if (!due || (due >= todayKey && due <= weekEndKey)) week.push(t);
+      if (!due || due <= todayKey || start === todayKey || t.status === 'In Progress' || t.status === 'Review') today.push(t);
+      if (!due || due <= weekEndKey) week.push(t);
     }
-    return { today, week, overdue };
+    return { today: today.length > 0 ? today : pendingTasks, week: week.length > 0 ? week : pendingTasks, overdue };
   }, [pendingTasks, todayKey]);
 
   const displayedTasks = taskTab === 'today' ? taskBuckets.today : taskTab === 'week' ? taskBuckets.week : taskBuckets.overdue;
