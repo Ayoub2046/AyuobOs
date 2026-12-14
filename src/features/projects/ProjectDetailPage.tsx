@@ -22,8 +22,10 @@ import { useToast } from '../../components/ui/Toast';
 import ProjectForm from './ProjectForm';
 import TaskCard from '../../components/tasks/TaskCard';
 import { resolveLearningTrack } from '../learning/learningTracks';
+import LinkedVideosWidget from '../../components/video/LinkedVideosWidget';
+import { youtubeThumbUrl, type UniversityVideoItem } from '../../services/videoHub';
 
-type Tab = 'overview' | 'tasks' | 'milestones' | 'progress' | 'activity' | 'resources' | 'technologies' | 'notes' | 'settings';
+type Tab = 'overview' | 'tasks' | 'milestones' | 'videos' | 'progress' | 'activity' | 'resources' | 'technologies' | 'notes' | 'settings';
 
 interface TeamMemberItem {
   name: string;
@@ -284,8 +286,18 @@ function ProjectDetailPageContent({ id }: { id: string }) {
   const milestones = useApiList<ProjectMilestone>('/api/milestones', { project_id: id, page_size: 100, sort: 'due_date', dir: 'asc' }, [id]);
   const tasks = useApiList<Task>('/api/tasks', { project_id: id, page_size: 100 }, [id]);
   const activity = useApiList<ActivityLog>('/api/activity', { page_size: 30 });
+  const projectVideos = useApiList<UniversityVideoItem>('/api/university', { item_type: 'video', entity_type: 'project', entity_id: id }, [id]);
 
   const [tab, setTab] = useState<Tab>('overview');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const requested = new URLSearchParams(window.location.search).get('tab');
+    const valid: Tab[] = ['overview', 'tasks', 'milestones', 'videos', 'progress', 'activity', 'resources', 'technologies', 'notes', 'settings'];
+    if (requested && valid.includes(requested as Tab)) {
+      setTab(requested as Tab);
+    }
+  }, []);
   const [editOpen, setEditOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -379,6 +391,7 @@ function ProjectDetailPageContent({ id }: { id: string }) {
       { key: 'overview', label: 'Overview', icon: 'bi-house-door-fill' },
       { key: 'tasks', label: 'Tasks', icon: 'bi-check2-square', count: tasks.items.length },
       { key: 'milestones', label: 'Milestones', icon: 'bi-flag-fill', count: milestones.items.length },
+      { key: 'videos', label: 'Videos', icon: 'bi-youtube', count: projectVideos.items.length },
       { key: 'progress', label: 'Progress', icon: 'bi-bar-chart-fill' },
       { key: 'activity', label: 'Activity', icon: 'bi-lightning-charge-fill' },
       { key: 'resources', label: isTech ? 'Links & GitHub' : 'Links & Resources', icon: 'bi-link-45deg' },
@@ -386,7 +399,7 @@ function ProjectDetailPageContent({ id }: { id: string }) {
       { key: 'notes', label: 'Notes', icon: 'bi-journal-text' },
       { key: 'settings', label: 'Settings', icon: 'bi-gear-fill' },
     ],
-    [isTech, tasks.items.length, milestones.items.length],
+    [isTech, tasks.items.length, milestones.items.length, projectVideos.items.length],
   );
 
   const totalLoggedMinutes = useMemo(() => {
@@ -1156,6 +1169,78 @@ function ProjectDetailPageContent({ id }: { id: string }) {
                   </div>
                 )}
 
+                {/* 1.5 Connected Project Videos Quick Card */}
+                <div className="dash-card">
+                  <div className="d-flex justify-content-between align-items-center gap-2 mb-3">
+                    <div className="d-flex align-items-center gap-2 fw-bold">
+                      <i className="bi bi-youtube text-danger" style={{ fontSize: '1.05rem' }} />
+                      <span>Project Videos</span>
+                      {projectVideos.items.length > 0 && (
+                        <span className="badge rounded-pill bg-danger-subtle text-danger" style={{ fontSize: '0.68rem' }}>
+                          {projectVideos.items.length}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-link p-0 text-decoration-none fw-bold small"
+                      style={{ color: '#4d7c0f' }}
+                      onClick={() => setTab('videos')}
+                    >
+                      {projectVideos.items.length > 0 ? 'Watch All →' : 'Connect →'}
+                    </button>
+                  </div>
+
+                  {projectVideos.items.length > 0 ? (
+                    <div className="d-flex flex-column gap-2">
+                      {projectVideos.items.slice(0, 2).map((vid) => (
+                        <button
+                          key={vid.id}
+                          type="button"
+                          className="yt-playlist-item text-start w-100"
+                          onClick={() => setTab('videos')}
+                        >
+                          <div className="yt-thumb-box">
+                            {vid.youtube_id ? (
+                              <img src={youtubeThumbUrl(vid.youtube_id)} alt={vid.title} />
+                            ) : (
+                              <i className="bi bi-play-btn-fill text-danger" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-grow-1">
+                            <div className="fw-bold small text-truncate text-body">{vid.title}</div>
+                            <div className="text-muted-ayuob" style={{ fontSize: '0.7rem' }}>
+                              {vid.progress}% watched · {vid.auto_track_daily !== false ? 'Daily Auto-Track' : vid.status}
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="proj-soft-lime-btn w-100 justify-content-center"
+                        onClick={() => setTab('videos')}
+                      >
+                        <i className="bi bi-play-circle-fill" />
+                        <span>Open Video Player &amp; Sections</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="proj-empty-panel py-3">
+                      <div className="mb-1 text-danger" style={{ fontSize: '1.65rem', lineHeight: 1 }}>
+                        <i className="bi bi-play-btn-fill" />
+                      </div>
+                      <div className="fw-bold small mb-1">No project video linked</div>
+                      <div className="text-muted-ayuob mb-2" style={{ fontSize: '0.74rem' }}>
+                        Connect a YouTube video synced to Video Studio &amp; Daily Tracker.
+                      </div>
+                      <button type="button" className="proj-lime-btn" onClick={() => setTab('videos')}>
+                        <i className="bi bi-plus-lg" />
+                        <span>Connect Video</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {/* 2. Timeline */}
                 <div className="dash-card">
                   <div className="d-flex justify-content-between align-items-center gap-2 mb-3">
@@ -1809,6 +1894,23 @@ function ProjectDetailPageContent({ id }: { id: string }) {
                 </div>
               )}
             </div>
+          )}
+
+          {/* ================================================================
+              TAB: CONNECTED PROJECT VIDEOS (Embedded YouTube + Auto-Tracker)
+             ================================================================ */}
+          {tab === 'videos' && (
+            <LinkedVideosWidget
+              entityType="project"
+              entityId={p.id}
+              entityTitle={p.name}
+              courseName={p.category}
+              defaultSections={milestones.items.map((m) => m.title)}
+              onProgressSynced={() => {
+                void project.reload();
+                void projectVideos.reload();
+              }}
+            />
           )}
 
           {/* ================================================================

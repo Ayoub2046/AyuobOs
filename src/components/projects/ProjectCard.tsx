@@ -82,6 +82,7 @@ interface ProjectCardProps {
   view?: 'grid' | 'list';
   selectable?: boolean;
   selected?: boolean;
+  videoCount?: number;
   onToggleSelect?: (projectId: string) => void;
   onChanged?: () => void;
 }
@@ -91,6 +92,7 @@ export default function ProjectCard({
   view = 'grid',
   selectable = false,
   selected = false,
+  videoCount = 0,
   onToggleSelect,
   onChanged,
 }: ProjectCardProps) {
@@ -342,7 +344,16 @@ export default function ProjectCard({
             <i className="bi bi-calendar3 me-1" />
             {project.deadline ? new Date(project.deadline).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'No deadline'}
           </span>
-          {project.repository_url ? (
+          {videoCount > 0 ? (
+            <a
+              href={`/projects/${project.id}?tab=videos`}
+              className="badge rounded-pill text-decoration-none fw-semibold d-inline-flex align-items-center gap-1"
+              style={{ background: '#fee2e2', color: '#dc2626', fontSize: '0.68rem', padding: '4px 8px' }}
+            >
+              <i className="bi bi-youtube" />
+              <span>{videoCount} Video{videoCount === 1 ? '' : 's'}</span>
+            </a>
+          ) : project.repository_url ? (
             <a href={project.repository_url} target="_blank" rel="noreferrer noopener" className="text-muted-ayuob text-decoration-none text-nowrap">
               <i className="bi bi-github me-1" />View Repo
             </a>

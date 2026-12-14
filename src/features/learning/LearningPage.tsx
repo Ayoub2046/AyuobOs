@@ -15,6 +15,8 @@ import { useToast } from '../../components/ui/Toast';
 import ImportButton from '../../components/import/ImportButton';
 import type { Course, LearningPath, LearningSession, Skill } from '../../types';
 import { resolveLearningTrack, TRACK_CONFIGS } from './learningTracks';
+import LinkedVideosWidget from '../../components/video/LinkedVideosWidget';
+import type { UniversityVideoItem } from '../../services/videoHub';
 
 const statuses = ['Not Started', 'In Progress', 'Completed'];
 
@@ -187,16 +189,73 @@ function LearningPageContent() {
     notes: '',
   });
   const [savingSession, setSavingSession] = useState(false);
+  const [videoModalPath, setVideoModalPath] = useState<LearningPath | null>(null);
 
   const paths = useApiList<LearningPath>('/api/learning/paths', { page_size: 100 });
   const courses = useApiList<Course>('/api/learning/courses', { page_size: 100 });
   const sessions = useApiList<LearningSession>('/api/learning/sessions', { page_size: 200, sort: 'session_date', dir: 'desc' });
   const skills = useApiList<Skill>('/api/learning/skills', { page_size: 100 });
+  const videos = useApiList<UniversityVideoItem>('/api/university', { item_type: 'video', entity_type: 'learning_path' });
+
+  const videosByPathId = useMemo(() => {
+    const map = new Map<string, UniversityVideoItem[]>();
+    for (const v of videos.items) {
+      if (!v.linked_entity_id) continue;
+      const list = map.get(v.linked_entity_id) ?? [];
+      list.push(v);
+      map.set(v.linked_entity_id, list);
+    }
+    return map;
+  }, [videos.items]);
+
+  const pathColumnsWithVideo: Column[] = useMemo(
+    () => [
+      ...pathColumns,
+      {
+        key: 'video',
+        label: 'Connected Video',
+        render: (r: LearningPath) => {
+          const linked = videosByPathId.get(r.id) ?? [];
+          if (linked.length > 0) {
+            return (
+              <button
+                type="button"
+                className="proj-soft-lime-btn py-1 px-2"
+                style={{ fontSize: '0.72rem' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setVideoModalPath(r);
+                }}
+              >
+                <i className="bi bi-youtube text-danger" />
+                <span>Watch ({linked.length})</span>
+              </button>
+            );
+          }
+          return (
+            <button
+              type="button"
+              className="proj-action-pill py-1 px-2"
+              style={{ fontSize: '0.72rem' }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setVideoModalPath(r);
+              }}
+            >
+              <i className="bi bi-plus-circle text-danger" />
+              <span>Connect Video</span>
+            </button>
+          );
+        },
+      },
+    ],
+    [videosByPathId],
+  );
 
   const firstName = profile?.full_name?.split(' ')[0] || 'there';
 
   function reloadAll() {
-    void Promise.all([paths.reload(), courses.reload(), sessions.reload(), skills.reload()]);
+    void Promise.all([paths.reload(), courses.reload(), sessions.reload(), skills.reload(), videos.reload()]);
   }
 
   const metrics = useMemo(() => {
@@ -519,10 +578,27 @@ function LearningPageContent() {
                         const vis = pathVisual(p.category);
                         const pct = Math.round(Number(p.progress) || 0);
                         const linkedCourses = courses.items.filter((c) => c.learning_path_id === p.id).length;
+                        const pathVideos = videosByPathId.get(p.id) ?? [];
+                        const totalSec = pathVideos.reduce((acc, v) => acc + (v.video_sections?.length ?? 0), 0);
+                        const doneSec = pathVideos.reduce(
+                          (acc, v) => acc + (v.video_sections?.filter((s) => s.completed).length ?? 0),
+                          0,
+                        );
                         return (
                           <div className="col-12 col-sm-6 col-xl-3" key={p.id}>
                             <div className={`learning-path-card ${idx === 0 ? 'featured' : ''}`}>
-                              <div className="d-flex justify-content-end mb-1">
+                              <div className="d-flex justify-content-between align-items-center mb-1">
+                                {pathVideos.length > 0 ? (
+                                  <span
+                                    className="badge rounded-pill fw-semibold d-inline-flex align-items-center gap-1"
+                                    style={{ background: '#fee2e2', color: '#dc2626', fontSize: '0.62rem' }}
+                                  >
+                                    <i className="bi bi-youtube" />
+                                    {pathVideos.length} Video{pathVideos.length === 1 ? '' : 's'}
+                                  </span>
+                                ) : (
+                                  <span />
+                                )}
                                 {pct >= 75 ? (
                                   <i className="bi bi-check-circle-fill text-success" />
                                 ) : (
@@ -547,16 +623,52 @@ function LearningPageContent() {
                                   </div>
                                   <strong style={{ fontSize: '0.74rem' }}>{pct}%</strong>
                                 </div>
-                                <div className="text-muted-ayuob mb-3" style={{ fontSize: '0.7rem' }}>
-                                  {linkedCourses > 0 ? `${linkedCourses} course(s)` : p.status}
+                                <div className="text-muted-ayuob mb-2" style={{ fontSize: '0.7rem' }}>
+                                  {totalSec > 0
+                                    ? `${doneSec}/${totalSec} video sections`
+                                    : linkedCourses > 0
+                                      ? `${linkedCourses} course(s)`
+                                      : p.status}
                                 </div>
-                                <button
-                                  type="button"
-                                  className="btn btn-primary-ayuob btn-sm w-100 rounded-3 fw-semibold"
-                                  onClick={() => setSessionModal({ open: true, pathId: p.id, title: `${p.title} study session`, duration: 45, notes: '' })}
-                                >
-                                  Continue Learning →
-                                </button>
+                                {pathVideos.length > 0 ? (
+                                  <div className="d-flex gap-1">
+                                    <button
+                                      type="button"
+                                      className="btn btn-primary-ayuob btn-sm flex-grow-1 rounded-3 fw-semibold"
+                                      onClick={() => setVideoModalPath(p)}
+                                    >
+                                      <i className="bi bi-play-circle-fill me-1" />
+                                      Watch &amp; Track
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-outline-secondary btn-sm rounded-3 px-2"
+                                      title="Log study session"
+                                      onClick={() => setSessionModal({ open: true, pathId: p.id, title: `${p.title} study session`, duration: 45, notes: '' })}
+                                    >
+                                      <i className="bi bi-clock-history" />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="d-flex flex-column gap-1">
+                                    <button
+                                      type="button"
+                                      className="btn btn-primary-ayuob btn-sm w-100 rounded-3 fw-semibold"
+                                      onClick={() => setSessionModal({ open: true, pathId: p.id, title: `${p.title} study session`, duration: 45, notes: '' })}
+                                    >
+                                      Continue Learning →
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-link btn-sm p-0 text-decoration-none fw-semibold text-danger"
+                                      style={{ fontSize: '0.72rem' }}
+                                      onClick={() => setVideoModalPath(p)}
+                                    >
+                                      <i className="bi bi-youtube me-1" />
+                                      Connect Video &amp; Auto-Track
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -871,7 +983,7 @@ function LearningPageContent() {
                 title="Learning paths"
                 path="/api/learning/paths"
                 fields={pathFields}
-                columns={pathColumns}
+                columns={pathColumnsWithVideo}
                 query={{ page_size: 100 }}
                 icon="bi-signpost-split-fill"
                 createHref="/learning/new"
@@ -980,6 +1092,27 @@ function LearningPageContent() {
               <button type="submit" className="btn btn-accent" disabled={savingSession}>{savingSession ? 'Saving…' : 'Save session'}</button>
             </div>
           </form>
+        </Modal>
+
+        {/* Learning Path Video Theater & Auto-Tracker Modal */}
+        <Modal
+          open={Boolean(videoModalPath)}
+          onClose={() => setVideoModalPath(null)}
+          title={videoModalPath ? `${videoModalPath.title} — Video & Auto-Tracker` : 'Learning Path Video'}
+          size="xl"
+        >
+          {videoModalPath && (
+            <LinkedVideosWidget
+              entityType="learning_path"
+              entityId={videoModalPath.id}
+              entityTitle={videoModalPath.title}
+              courseName={videoModalPath.category}
+              defaultSections={courses.items
+                .filter((c) => c.learning_path_id === videoModalPath.id)
+                .map((c) => c.title)}
+              onProgressSynced={() => reloadAll()}
+            />
+          )}
         </Modal>
     </AppShell>
   );

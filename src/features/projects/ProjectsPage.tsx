@@ -15,6 +15,7 @@ import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar
 import { DoughnutChart, GroupedBarChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import { PROJECT_IMAGE_ACCEPT, uploadAndSaveProjectImage } from '../../services/projectImage';
+import type { UniversityVideoItem } from '../../services/videoHub';
 
 type View = 'grid' | 'list' | 'kanban' | 'timeline';
 const statuses: ProjectStatus[] = ['Idea', 'Planning', 'In Progress', 'On Hold', 'In Review', 'Completed', 'Archived'];
@@ -79,6 +80,15 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
   const { profile } = useAuth();
   const { items, loading, error, reload } = useApiList<Project>('/api/projects', { page_size: 200, sort: 'updated_at', dir: 'desc' });
   const activity = useApiList<ActivityLog>('/api/activity', { page_size: 12 });
+  const projectVideos = useApiList<UniversityVideoItem>('/api/university', { item_type: 'video', entity_type: 'project' });
+  const videoCountByProject = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const v of projectVideos.items) {
+      if (!v.linked_entity_id) continue;
+      map.set(v.linked_entity_id, (map.get(v.linked_entity_id) ?? 0) + 1);
+    }
+    return map;
+  }, [projectVideos.items]);
   const [internalView, setInternalView] = useState<View>('grid');
   const view = controlledView ?? internalView;
   const setView = controlledSetView ?? setInternalView;
@@ -372,6 +382,7 @@ export default function ProjectsPage({ view: controlledView, setView: controlled
                     project={p}
                     selectable
                     selected={selection.isSelected(p.id)}
+                    videoCount={videoCountByProject.get(p.id) ?? 0}
                     onToggleSelect={selection.toggle}
                     onChanged={() => void reload()}
                   />

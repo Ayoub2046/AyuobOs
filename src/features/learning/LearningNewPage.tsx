@@ -6,6 +6,13 @@ import { api } from '../../services/api';
 import type { LearningPath } from '../../types';
 import { useToast } from '../../components/ui/Toast';
 import { resolveLearningTrack, TRACK_CONFIGS, type TrackTemplatePath } from './learningTracks';
+import VideoConnectorPanel from '../../components/video/VideoConnectorPanel';
+import {
+  connectVideoToEntityApi,
+  createEmptyVideoDraft,
+  extractYouTubeId,
+  type VideoDraft,
+} from '../../services/videoHub';
 
 type Difficulty = 'Beginner' | 'Intermediate' | 'Advanced';
 type PathMode = 'Structured' | 'Self-Paced';
@@ -58,6 +65,7 @@ function LearningNewContent() {
   const [setReminders, setSetReminders] = useState(true);
   const [enableCertificate, setEnableCertificate] = useState(true);
   const [visibility, setVisibility] = useState('Public');
+  const [videoDraft, setVideoDraft] = useState<VideoDraft>(() => createEmptyVideoDraft());
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,7 +196,42 @@ function LearningNewContent() {
         }
       }
 
-      toast.success(`Learning path "${created.title}" created with ${courses.length} course(s)!`);
+      // Connect optional YouTube video into Video Studio + auto-track sections & Daily Tracker
+      const hasNewYt = videoDraft.mode === 'new' && Boolean(extractYouTubeId(videoDraft.youtubeUrl));
+      const hasExistingYt = videoDraft.mode === 'existing' && Boolean(videoDraft.existingVideoId);
+      let connectedVideo = false;
+      if (hasNewYt || hasExistingYt) {
+        try {
+          const videoSections =
+            videoDraft.sections.length > 0
+              ? videoDraft.sections
+              : videoDraft.syncCoursesAsSections
+                ? courses.map((c) => ({ title: c }))
+                : [];
+          await connectVideoToEntityApi({
+            entity_type: 'learning_path',
+            entity_id: created.id,
+            entity_title: created.title,
+            course_name: category,
+            existing_video_id: hasExistingYt ? videoDraft.existingVideoId : null,
+            youtube_url: hasNewYt ? videoDraft.youtubeUrl : null,
+            video_title: hasNewYt ? (videoDraft.videoTitle.trim() || created.title) : null,
+            sections: videoSections,
+            auto_track_daily: videoDraft.autoTrackDaily,
+            ensure_tracker: videoDraft.autoTrackDaily,
+            tags: [category, difficulty],
+          });
+          connectedVideo = true;
+        } catch {
+          // non-blocking — user can always connect from Learning page
+        }
+      }
+
+      toast.success(
+        connectedVideo
+          ? `Learning path "${created.title}" created & video auto-tracking synced!`
+          : `Learning path "${created.title}" created with ${courses.length} course(s)!`,
+      );
       window.location.href = '/learning';
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create learning path';
@@ -237,8 +280,8 @@ function LearningNewContent() {
                 {[
                   { num: 1, label: 'Basic Info', target: 'lp-step-1' },
                   { num: 2, label: 'Courses & Modules', target: 'lp-step-3' },
-                  { num: 3, label: 'Schedule', target: 'lp-step-4' },
-                  { num: 4, label: 'Review', target: 'lp-preview' },
+                  { num: 3, label: 'Video & Auto-Track', target: 'lp-step-video' },
+                  { num: 4, label: 'Schedule', target: 'lp-step-4' },
                 ].map((s, idx) => (
                   <div key={s.num} className="d-flex align-items-center flex-grow-1" style={{ minWidth: 0 }}>
                     <button
@@ -506,9 +549,33 @@ function LearningNewContent() {
 
               <hr className="my-3 opacity-10" />
 
-              {/* 4. Schedule & Options */}
-              <div id="lp-step-4" className="new-proj-step-head">
+              {/* 4. Connect YouTube Video & Auto-Tracking */}
+              <div id="lp-step-video" className="new-proj-step-head">
                 <span className="new-proj-step-num">4</span>
+                <span>Connect Video &amp; Auto-Tracking</span>
+                <span className="badge rounded-pill ms-2 fw-semibold" style={{ background: '#fee2e2', color: '#dc2626', fontSize: '0.68rem' }}>
+                  <i className="bi bi-youtube me-1" />
+                  Video Studio Sync
+                </span>
+              </div>
+              <p className="text-muted small mb-3">
+                Connect a YouTube video (or pick one already in Video Studio) so watching &amp; checking off chapters automatically tracks this Learning Path and checks off your Daily Tracker.
+              </p>
+              <div className="mb-4" onFocus={() => setActiveStep(3)}>
+                <VideoConnectorPanel
+                  value={videoDraft}
+                  onChange={setVideoDraft}
+                  contextLabel="Learning Path"
+                  showSectionsEditor
+                  showSyncCoursesToggle
+                />
+              </div>
+
+              <hr className="my-3 opacity-10" />
+
+              {/* 5. Schedule & Options */}
+              <div id="lp-step-4" className="new-proj-step-head">
+                <span className="new-proj-step-num">5</span>
                 <span>Schedule &amp; Options</span>
               </div>
 
@@ -608,6 +675,13 @@ function LearningNewContent() {
                       <i className="bi bi-mortarboard-fill" />
                       {courses.length} Courses
                     </span>
+                    {((videoDraft.mode === 'new' && extractYouTubeId(videoDraft.youtubeUrl)) ||
+                      (videoDraft.mode === 'existing' && videoDraft.existingVideoId)) && (
+                      <span className="new-proj-pill" style={{ background: 'rgba(239, 68, 68, 0.28)', color: '#fecaca' }}>
+                        <i className="bi bi-youtube" />
+                        Video Auto-Track
+                      </span>
+                    )}
                   </div>
 
                   <div className="d-flex align-items-center gap-2 px-1">

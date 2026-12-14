@@ -54,6 +54,12 @@ create table if not exists public.university_items (
   watched boolean not null default false,
   study_notes text,
   linked_note_id uuid references public.notes(id) on delete set null,
+  linked_entity_type text check (linked_entity_type in ('learning_path', 'project', 'university_item')),
+  linked_entity_id text,
+  linked_entity_title text,
+  linked_tracker_id text,
+  auto_track_daily boolean not null default true,
+  video_sections jsonb not null default '[]'::jsonb,
   tags text[] not null default '{}',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

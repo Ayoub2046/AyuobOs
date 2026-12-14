@@ -9,6 +9,13 @@ import type { Priority, Project, ProjectStatus } from '../../types';
 import { useToast } from '../../components/ui/Toast';
 import { resolveLearningTrack } from '../learning/learningTracks';
 import { TRACK_WORKSPACE, type TrackProjectTemplate } from '../learning/trackWorkspaceConfig';
+import VideoConnectorPanel from '../../components/video/VideoConnectorPanel';
+import {
+  connectVideoToEntityApi,
+  createEmptyVideoDraft,
+  extractYouTubeId,
+  type VideoDraft,
+} from '../../services/videoHub';
 
 type TemplateDef = TrackProjectTemplate;
 
@@ -158,6 +165,7 @@ function ProjectNewPageContent() {
 
   const [isFavorite, setIsFavorite] = useState(true);
   const [trackProgress, setTrackProgress] = useState(true);
+  const [videoDraft, setVideoDraft] = useState<VideoDraft>(() => createEmptyVideoDraft());
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [repoUrl, setRepoUrl] = useState('');
@@ -287,6 +295,29 @@ function ProjectNewPageContent() {
         const existingStarred = settings?.ui_preferences?.starred_projects ?? [];
         const nextStarred = [...new Set([...existingStarred, project.id])];
         await updateSettings({ ui_preferences: { starred_projects: nextStarred } }).catch(() => undefined);
+      }
+
+      // Connect optional YouTube video into Video Studio & Daily Tracker
+      const hasNewYt = videoDraft.mode === 'new' && Boolean(extractYouTubeId(videoDraft.youtubeUrl));
+      const hasExistingYt = videoDraft.mode === 'existing' && Boolean(videoDraft.existingVideoId);
+      if (hasNewYt || hasExistingYt) {
+        try {
+          await connectVideoToEntityApi({
+            entity_type: 'project',
+            entity_id: project.id,
+            entity_title: project.name,
+            course_name: project.category || 'Project',
+            existing_video_id: hasExistingYt ? videoDraft.existingVideoId : null,
+            youtube_url: hasNewYt ? videoDraft.youtubeUrl : null,
+            video_title: hasNewYt ? (videoDraft.videoTitle.trim() || `${project.name} — Project Video`) : null,
+            sections: videoDraft.sections,
+            auto_track_daily: videoDraft.autoTrackDaily,
+            ensure_tracker: videoDraft.autoTrackDaily,
+            tags: [project.category || 'Project'],
+          });
+        } catch {
+          // non-blocking — user can connect anytime from Project Detail
+        }
       }
 
       toast.success('Project created', project.name);
@@ -667,10 +698,35 @@ function ProjectNewPageContent() {
               </div>
             </section>
 
-            {/* Step 4: Project Settings */}
+            {/* Step 4: Connect Project Video */}
+            <section className="dash-card p-4">
+              <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div className="new-proj-step-head">
+                  <span className="new-proj-step-num">4</span>
+                  <h2 className="h6 fw-bold mb-0">Connect Project Video</h2>
+                  <span className="badge rounded-pill fw-semibold" style={{ background: '#fee2e2', color: '#dc2626', fontSize: '0.68rem' }}>
+                    <i className="bi bi-youtube me-1" />
+                    Video Studio Sync
+                  </span>
+                </div>
+                <span className="small text-muted-ayuob">Optional</span>
+              </div>
+              <p className="small text-muted-ayuob mb-3">
+                Link a YouTube walkthrough, tutorial, or demo video to this project — it automatically syncs to your Video Studio &amp; Daily Tracker.
+              </p>
+              <VideoConnectorPanel
+                value={videoDraft}
+                onChange={setVideoDraft}
+                contextLabel="Project"
+                showSectionsEditor
+                compact
+              />
+            </section>
+
+            {/* Step 5: Project Settings */}
             <section className="dash-card p-4">
               <div className="new-proj-step-head mb-3">
-                <span className="new-proj-step-num">4</span>
+                <span className="new-proj-step-num">5</span>
                 <h2 className="h6 fw-bold mb-0">Project Settings</h2>
               </div>
 
@@ -769,6 +825,13 @@ function ProjectNewPageContent() {
                       <i className="bi bi-play-circle-fill text-success" />
                       {status}
                     </span>
+                    {((videoDraft.mode === 'new' && extractYouTubeId(videoDraft.youtubeUrl)) ||
+                      (videoDraft.mode === 'existing' && videoDraft.existingVideoId)) && (
+                      <span className="new-proj-pill" style={{ background: 'rgba(239, 68, 68, 0.28)', color: '#fecaca' }}>
+                        <i className="bi bi-youtube" />
+                        Video Linked
+                      </span>
+                    )}
                   </div>
 
                   <div className="new-proj-preview-dates">
