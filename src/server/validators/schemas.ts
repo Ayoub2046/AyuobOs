@@ -209,6 +209,24 @@ export const uiPreferencesSchema = z.object({
     'Enter a valid http(s) image URL or uploaded image path',
   ).nullable().optional(),
   reminder_interval_minutes: z.number().int().min(0).max(1440).optional(),
+  vscode_workspace_root: z.string().trim().max(400).nullable().optional(),
+  google_drive_client_id: z.string().trim().max(260).nullable().optional(),
+  code_drive_bookmarks: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(80),
+        name: z.string().trim().min(1).max(160),
+        drive_url: z.string().trim().max(1000).optional(),
+        drive_folder_id: z.string().trim().max(200).optional(),
+        vscode_path: z.string().trim().max(500).optional(),
+        language: z.string().trim().max(40).optional(),
+        course_id: z.string().trim().max(80).nullable().optional(),
+        project_id: z.string().trim().max(80).nullable().optional(),
+        updated_at: z.string().trim().max(60).optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
 });
 
 export const loginBackgroundUpdate = z.object({

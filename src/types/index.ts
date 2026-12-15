@@ -419,6 +419,18 @@ export interface Profile {
 
 export type LearningTrack = 'tech' | 'health_science' | 'agricultural_science';
 
+export interface CodeDriveBookmark {
+  id: string;
+  name: string;
+  drive_url?: string;
+  drive_folder_id?: string;
+  vscode_path?: string;
+  language?: string;
+  course_id?: string | null;
+  project_id?: string | null;
+  updated_at?: string;
+}
+
 export interface UiPreferences {
   accent_color?: string;
   density?: 'compact' | 'comfortable' | 'spacious';
@@ -427,6 +439,9 @@ export interface UiPreferences {
   learning_track?: LearningTrack;
   business_logo?: string | null;
   reminder_interval_minutes?: number;
+  vscode_workspace_root?: string | null;
+  google_drive_client_id?: string | null;
+  code_drive_bookmarks?: CodeDriveBookmark[];
 }
 
 export interface UserSettings {

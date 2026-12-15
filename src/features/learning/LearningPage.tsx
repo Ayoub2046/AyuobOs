@@ -15,6 +15,7 @@ import { useToast } from '../../components/ui/Toast';
 import ImportButton from '../../components/import/ImportButton';
 import type { Course, LearningPath, LearningSession, Skill } from '../../types';
 import { resolveLearningTrack, TRACK_CONFIGS } from './learningTracks';
+import CodeStudio from './CodeStudio';
 import LinkedVideosWidget from '../../components/video/LinkedVideosWidget';
 import type { UniversityVideoItem } from '../../services/videoHub';
 
@@ -163,7 +164,7 @@ function timeAgo(iso: string): string {
   return days === 1 ? '1 day ago' : `${days} days ago`;
 }
 
-type Tab = 'overview' | 'paths' | 'courses' | 'sessions' | 'skills';
+type Tab = 'overview' | 'paths' | 'courses' | 'sessions' | 'skills' | 'code';
 
 export default function LearningPage() {
   return (
@@ -176,6 +177,7 @@ export default function LearningPage() {
 function LearningPageContent() {
   const { profile, settings } = useAuth();
   const track = resolveLearningTrack(profile, settings);
+  const isTechUser = track === 'tech';
   const trackCfg = TRACK_CONFIGS[track];
   const { pathFields, courseFields, skillFields } = useMemo(() => makeFields(trackCfg.categories), [trackCfg.categories]);
   const toast = useToast();
@@ -410,6 +412,7 @@ function LearningPageContent() {
                   ['courses', 'Courses'],
                   ['sessions', 'Sessions'],
                   ['skills', 'Skills'],
+                  ...(isTechUser ? ([['code', 'Code Studio']] as [Tab, string][]) : []),
                 ] as [Tab, string][]).map(([key, label]) => (
                   <button
                     key={key}
@@ -418,6 +421,7 @@ function LearningPageContent() {
                     style={tab === key ? { background: '#97f827', color: '#08172b' } : { color: '#e2e8f0' }}
                     onClick={() => setTab(key)}
                   >
+                    {key === 'code' && <i className="bi bi-code-slash me-1" />}
                     {label}
                   </button>
                 ))}
@@ -482,6 +486,63 @@ function LearningPageContent() {
 
         {tab === 'overview' ? (
           <>
+            {/* Tech-Only Interactive Code Studio & VS Code / Google Drive Launch Banner */}
+            {isTechUser && (
+              <div
+                className="dash-card mb-3 d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-3"
+                style={{
+                  background: 'linear-gradient(120deg, #07172d 0%, #0d274b 58%, #103766 100%)',
+                  borderColor: 'rgba(151, 248, 39, 0.3)',
+                  color: '#f8fafc',
+                }}
+              >
+                <div className="d-flex align-items-center gap-3 min-w-0">
+                  <span
+                    className="rounded-4 d-inline-flex align-items-center justify-content-center flex-shrink-0"
+                    style={{
+                      width: 52,
+                      height: 52,
+                      background: 'rgba(151, 248, 39, 0.16)',
+                      border: '1px solid rgba(151, 248, 39, 0.45)',
+                      color: '#97f827',
+                      fontSize: '1.45rem',
+                    }}
+                  >
+                    <i className="bi bi-code-square" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="d-flex flex-wrap align-items-center gap-2">
+                      <h3 className="h6 fw-bold mb-0 text-white">AYUOB OS Code Studio</h3>
+                      <span className="badge rounded-pill fw-semibold" style={{ background: '#97f827', color: '#08172b', fontSize: '0.66rem' }}>
+                        Tech Track Only
+                      </span>
+                      <span className="badge rounded-pill fw-semibold" style={{ background: 'rgba(56, 189, 248, 0.18)', color: '#7dd3fc', fontSize: '0.66rem' }}>
+                        <i className="bi bi-google me-1" />Google Drive &amp; VS Code · 0 MB Supabase
+                      </span>
+                    </div>
+                    <div className="small mt-1" style={{ color: 'rgba(226, 232, 240, 0.82)' }}>
+                      Practice Python, JavaScript, HTML/CSS &amp; SQL right here, or sync your VS Code folders directly with Google Drive.
+                    </div>
+                  </div>
+                </div>
+                <div className="d-flex flex-wrap gap-2 flex-shrink-0">
+                  <button
+                    type="button"
+                    className="btn btn-accent btn-sm rounded-pill px-3 fw-bold"
+                    onClick={() => setTab('code')}
+                  >
+                    <i className="bi bi-play-fill me-1" />Open Code Studio
+                  </button>
+                  <a
+                    href="/learning/code"
+                    className="btn btn-outline-light btn-sm rounded-pill px-3 fw-semibold text-decoration-none"
+                  >
+                    <i className="bi bi-arrows-fullscreen me-1" />Full-Screen IDE
+                  </a>
+                </div>
+              </div>
+            )}
+
             {/* Field-Specific Academic Curriculum Strip (Health Science & Agricultural Science ONLY) */}
             {trackCfg.quickModules.length > 0 && (
               <div className="dash-card mb-3">
@@ -1030,6 +1091,9 @@ function LearningPageContent() {
                 importEntity="skills"
                 onChanged={reloadAll}
               />
+            )}
+            {tab === 'code' && isTechUser && (
+              <CodeStudio onSessionLogged={reloadAll} />
             )}
           </div>
         )}

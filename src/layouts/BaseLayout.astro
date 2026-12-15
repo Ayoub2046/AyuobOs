@@ -30,6 +30,11 @@ const runtimePublicConfig = {
     process.env.PUBLIC_API_URL ||
     ''
   ).trim(),
+  googleDriveClientId: (
+    import.meta.env.PUBLIC_GOOGLE_DRIVE_CLIENT_ID ||
+    process.env.PUBLIC_GOOGLE_DRIVE_CLIENT_ID ||
+    ''
+  ).trim(),
   firebase: {
     apiKey: (
       import.meta.env.PUBLIC_FIREBASE_API_KEY ||

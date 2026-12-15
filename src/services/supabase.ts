@@ -14,6 +14,7 @@ interface PublicRuntimeConfig {
   supabaseUrl?: string;
   supabaseAnonKey?: string;
   apiUrl?: string;
+  googleDriveClientId?: string;
   firebase?: FirebasePublicConfig;
 }
 
