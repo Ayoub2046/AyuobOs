@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import type { z } from 'zod';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord, type CrudOptions } from '../services/crud.js';
 import { archiveBeforeDelete, isRestorableTable } from '../services/recycleBin.js';
+import { isCompletionWrite, maybeCelebrateGenericCrud } from '../services/motivationEngine.js';
 import { ok } from '../utils/response.js';
 import { parse, parseId } from '../utils/validate.js';
 import { logActivity } from '../utils/activity.js';
@@ -58,6 +59,7 @@ export function genericCrud(options: GenericCrudOptions) {
       const record = await createRecord(table, req.userId, payload);
       if (options.afterCreate) await options.afterCreate(record, original, req);
       logActivity(req, 'create', entity, record.id as string, { title: record.title ?? record.name ?? null });
+      await maybeCelebrateGenericCrud(req, res, table, null, record, original, 'create');
       ok(res, record, undefined, 201);
     },
     async update(req: Request, res: Response) {
@@ -65,9 +67,13 @@ export function genericCrud(options: GenericCrudOptions) {
       const values = parse(updateSchema, req.body);
       const original = values as Record<string, unknown>;
       const payload = strip(options.beforeCreate ? options.beforeCreate(original, req) : original);
+      const before = isCompletionWrite(table, original)
+        ? await getRecord(table, id, req.userId).catch(() => null)
+        : null;
       const record = await updateRecord(table, id, req.userId, payload);
       if (options.afterUpdate) await options.afterUpdate(record, original, req);
       logActivity(req, 'update', entity, id, { changes: Object.keys(original) });
+      await maybeCelebrateGenericCrud(req, res, table, before, record, original, 'update');
       ok(res, record);
     },
     async remove(req: Request, res: Response) {

@@ -151,6 +151,27 @@ export default function PushNotificationBridge() {
       }
     };
 
+    const onMotivationEvent = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        title?: string;
+        message?: string;
+        type?: string;
+        link?: string;
+        badgeLabel?: string;
+      }>).detail;
+      if (!detail?.title) return;
+      showAnimatedNotificationPopup({
+        title: detail.title,
+        message: detail.message,
+        type: detail.type || 'motivation',
+        link: detail.link || '/notifications',
+        badgeLabel: detail.badgeLabel || 'Motivation Win ✨',
+        durationMs: 7000,
+      });
+    };
+
+    window.addEventListener('ayuob:motivation', onMotivationEvent);
+
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', onSwMessage);
     }
@@ -161,6 +182,7 @@ export default function PushNotificationBridge() {
       window.clearInterval(missingWorkTimer);
       window.clearInterval(syncTimer);
       document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('ayuob:motivation', onMotivationEvent);
       unsubscribeFcm?.();
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', onSwMessage);

@@ -5152,3 +5152,21 @@ button.proj-detail-kpi:hover {
     animation: none !important;
   }
 }
+
+/* Motivation Celebration Popup Accent */
+.ayuob-notif-popup.is-motivation {
+  border-color: rgba(245, 158, 11, 0.55);
+  box-shadow: 0 22px 52px rgba(245, 158, 11, 0.2), 0 8px 20px rgba(8, 23, 43, 0.16);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(254, 252, 232, 0.97) 55%, rgba(236, 253, 245, 0.97) 100%);
+}
+[data-bs-theme='dark'] .ayuob-notif-popup.is-motivation {
+  border-color: rgba(250, 204, 21, 0.5);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.97) 0%, rgba(30, 27, 15, 0.97) 60%, rgba(10, 32, 28, 0.97) 100%);
+}
+.ayuob-notif-popup.is-motivation .ayuob-notif-popup-logo-wrap {
+  background: linear-gradient(135deg, #facc15 0%, #97f827 55%, #16a34a 100%);
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.24), 0 10px 20px rgba(8, 23, 43, 0.25);
+}
+.ayuob-notif-popup.is-motivation .ayuob-notif-popup-progress {
+  background: linear-gradient(90deg, #f59e0b 0%, #facc15 45%, #97f827 100%);
+}

@@ -83,6 +83,15 @@ function metaForType(type?: string, link?: string): {
   pillBg: string;
   pillColor: string;
 } {
+  if (type === 'motivation') {
+    return {
+      label: 'Motivation Win ✨',
+      icon: 'bi-trophy-fill',
+      accent: '#f59e0b',
+      pillBg: 'linear-gradient(135deg, rgba(250, 204, 21, 0.25), rgba(151, 248, 39, 0.28))',
+      pillColor: '#92400e',
+    };
+  }
   if (type === 'daily_tracker' || link?.startsWith('/tracker')) {
     return {
       label: 'Daily Tracker',
@@ -187,7 +196,7 @@ export default function NotificationPopupStack() {
           <div
             key={item.id}
             role="status"
-            className={`ayuob-notif-popup ${item.closing ? 'is-closing' : ''} ${isPaused ? 'is-paused' : ''}`}
+            className={`ayuob-notif-popup ${item.type === 'motivation' ? 'is-motivation' : ''} ${item.closing ? 'is-closing' : ''} ${isPaused ? 'is-paused' : ''}`}
             style={{
               ['--popup-accent' as string]: meta.accent,
               ['--popup-duration' as string]: `${item.durationMs ?? 6500}ms`,

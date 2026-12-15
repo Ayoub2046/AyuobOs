@@ -3,6 +3,7 @@ import { genericCrud } from './generic.js';
 import { getAdmin } from '../services/supabase.js';
 import { createRecord, getRecord, updateRecord } from '../services/crud.js';
 import { archiveBeforeDelete } from '../services/recycleBin.js';
+import { celebrateCompletion } from '../services/motivationEngine.js';
 import { ok, AppError } from '../utils/response.js';
 import { parse, parseId } from '../utils/validate.js';
 import { logActivity } from '../utils/activity.js';
@@ -54,8 +55,16 @@ export const tasksController = {
 
   async complete(req: Request, res: Response) {
     const id = parseId(req.params.id);
+    const before = await getRecord('tasks', id, req.userId).catch(() => null);
     const record = await updateRecord('tasks', id, req.userId, { status: 'Completed' });
     logActivity(req, 'complete', 'task', id, { title: record.title });
+    if (String(before?.status ?? '').toLowerCase() !== 'completed') {
+      await celebrateCompletion(req, res, {
+        kind: 'task',
+        title: String(record.title ?? 'Task'),
+        link: `/tasks/${id}`,
+      });
+    }
     ok(res, record);
   },
 
@@ -100,8 +109,18 @@ export const tasksController = {
 
 export const subtasksController = {
   async update(req: Request, res: Response) {
+    const id = parseId(req.params.id);
     const values = parse(subtaskUpdate, req.body);
-    ok(res, await updateRecord('subtasks', parseId(req.params.id), req.userId, values));
+    const before = values.completed === true ? await getRecord('subtasks', id, req.userId).catch(() => null) : null;
+    const updated = await updateRecord('subtasks', id, req.userId, values);
+    if (values.completed === true && before?.completed !== true) {
+      await celebrateCompletion(req, res, {
+        kind: 'subtask',
+        title: String(updated.title ?? 'Subtask'),
+        link: updated.task_id ? `/tasks/${String(updated.task_id)}` : '/tasks',
+      });
+    }
+    ok(res, updated);
   },
   async remove(req: Request, res: Response) {
     const id = parseId(req.params.id);

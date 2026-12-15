@@ -11,6 +11,7 @@ import {
   updateUniversityItem,
 } from '../services/universityStore.js';
 import { ensureFilesBucket, getAdmin } from '../services/supabase.js';
+import { celebrateCompletion } from '../services/motivationEngine.js';
 import { ok, AppError } from '../utils/response.js';
 import { parse, parseId } from '../utils/validate.js';
 
@@ -104,6 +105,15 @@ export const universityController = {
     const id = parseId(req.params.id);
     const values = parse(itemUpdateSchema, req.body);
     const updated = await updateUniversityItem(id, req.userId, values as unknown as Parameters<typeof updateUniversityItem>[2]);
+    const st = String(values.status ?? '').trim().toLowerCase();
+    if (st === 'completed' || st === 'submitted' || st === 'done' || values.watched === true || Number(values.progress) >= 100) {
+      await celebrateCompletion(req, res, {
+        kind: 'university',
+        title: updated.title,
+        link: '/university',
+        extra: updated.course_name || undefined,
+      });
+    }
     ok(res, updated);
   },
 
@@ -117,6 +127,15 @@ export const universityController = {
     const id = parseId(req.params.id);
     const values = parse(trackProgressSchema, req.body);
     const result = await trackVideoProgress(id, req.userId, values);
+    const hasCompletedSection = Boolean(values.video_sections?.some((s) => s.completed));
+    if (values.watched === true || result.item.progress >= 100 || values.log_today === true || hasCompletedSection) {
+      await celebrateCompletion(req, res, {
+        kind: 'university',
+        title: result.item.title,
+        link: '/university',
+        extra: result.item.progress >= 100 ? '100% Completed' : `${result.item.progress}% Progress`,
+      });
+    }
     ok(res, result);
   },
 

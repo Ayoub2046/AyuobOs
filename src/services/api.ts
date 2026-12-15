@@ -91,6 +91,20 @@ export async function apiFetchEnvelope<T>(path: string, init: { method?: string;
       envelope.error?.details,
     );
   }
+
+  // Surface instant Motivation Celebration popup whenever a completion endpoint triggers one
+  if (typeof window !== 'undefined') {
+    const rawMotivation = response.headers.get('X-Ayuob-Motivation');
+    if (rawMotivation) {
+      try {
+        const detail = JSON.parse(decodeURIComponent(rawMotivation)) as Record<string, unknown>;
+        window.dispatchEvent(new CustomEvent('ayuob:motivation', { detail }));
+        window.dispatchEvent(new Event('ayuob:refresh-counts'));
+      } catch {
+        // Ignore malformed header
+      }
+    }
+  }
   return envelope;
 }
 

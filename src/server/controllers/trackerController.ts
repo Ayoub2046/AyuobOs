@@ -10,6 +10,7 @@ import {
 } from '../services/trackerStore.js';
 import { ok, AppError } from '../utils/response.js';
 import { parse, parseId } from '../utils/validate.js';
+import { celebrateCompletion } from '../services/motivationEngine.js';
 
 const monthStr = z.string().regex(/^\d{4}-\d{2}$/, 'Use YYYY-MM month format');
 
@@ -95,6 +96,17 @@ export const trackerController = {
     const id = parseId(req.params.id);
     const { log_date, completed } = parse(toggleSchema, req.body);
     const result = await toggleTrackerDay(id, log_date, req.userId, completed);
+    if (result.completed) {
+      const monthData = await listTrackersAndLogs(req.userId, log_date.slice(0, 7)).catch(() => null);
+      const tracker = monthData?.trackers.find((t) => t.id === id)
+        ?? monthData?.hidden_trackers.find((t) => t.id === id);
+      await celebrateCompletion(req, res, {
+        kind: 'habit',
+        title: tracker?.title || 'Daily Habit',
+        link: '/tracker',
+        logDate: log_date,
+      });
+    }
     ok(res, result);
   },
 };

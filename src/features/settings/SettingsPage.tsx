@@ -29,6 +29,7 @@ const timezones = [
 ];
 
 const defaultNotifPrefs: Record<string, boolean> = {
+  motivation_alerts: true,
   missing_work_reminders: true,
   daily_tracker: true,
   upcoming_deadline: true,
@@ -40,6 +41,7 @@ const defaultNotifPrefs: Record<string, boolean> = {
 };
 
 const notifPrefLabels: Record<string, string> = {
+  motivation_alerts: 'Motivation Celebration Alerts',
   missing_work_reminders: 'Every-5-Min Missing Work Reminders',
   daily_tracker: 'Daily Tracker Habits',
   upcoming_deadline: 'Project Deadlines',

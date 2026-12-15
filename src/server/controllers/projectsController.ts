@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { genericCrud } from './generic.js';
 import { updateRecord } from '../services/crud.js';
+import { celebrateCompletion } from '../services/motivationEngine.js';
 import { getAdmin, ensureFilesBucket } from '../services/supabase.js';
 import { ok, AppError } from '../utils/response.js';
 import { parse, parseId } from '../utils/validate.js';
@@ -32,6 +33,13 @@ export const projectsController = {
     const { progress } = parse(manualProgress, req.body);
     const record = await updateRecord('projects', id, req.userId, { progress, progress_mode: 'manual' });
     logActivity(req, 'update', 'project', id, { progress, progress_mode: 'manual' });
+    if (progress >= 100) {
+      await celebrateCompletion(req, res, {
+        kind: 'project',
+        title: String(record.name ?? 'Project'),
+        link: `/projects/${id}`,
+      });
+    }
     ok(res, record);
   },
 

@@ -27,6 +27,7 @@ type DateWindow = 'all' | 'today' | '7d' | '30d';
 const PAGE_SIZE = 8;
 
 const ALERT_PREF_OPTIONS: Array<{ key: string; label: string; icon: string }> = [
+  { key: 'motivation_alerts', label: 'Motivation Celebrations ✨', icon: 'bi-trophy-fill' },
   { key: 'missing_work_reminders', label: 'Every-5-Min Missing Work', icon: 'bi-clock-history' },
   { key: 'daily_tracker', label: 'Daily Tracker Habits', icon: 'bi-calendar2-check-fill' },
   { key: 'upcoming_deadline', label: 'Project Deadlines', icon: 'bi-hourglass-split' },
