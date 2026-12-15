@@ -1,10 +1,11 @@
-const CACHE_VERSION = 'ayuob-os-v3';
+const CACHE_VERSION = 'ayuob-os-v4';
 const PRECACHE_URLS = [
   '/offline.html',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/badge-monochrome.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -165,7 +166,7 @@ self.addEventListener('push', (event) => {
       await self.registration.showNotification(title, {
         body,
         icon: notif.icon || '/icons/icon-512.png',
-        badge: '/icons/icon-192.png',
+        badge: '/icons/badge-monochrome.png',
         tag,
         renotify: true,
         vibrate: [160, 80, 160],

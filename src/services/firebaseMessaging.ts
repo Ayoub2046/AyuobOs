@@ -264,7 +264,7 @@ export async function showLocalDeviceNotification(
       await reg.showNotification(title, {
         body,
         icon: '/icons/icon-512.png',
-        badge: '/icons/icon-192.png',
+        badge: '/icons/badge-monochrome.png',
         data: { link },
         tag: `ayuob-local-${Date.now()}`,
       });

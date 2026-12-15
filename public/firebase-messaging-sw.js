@@ -34,7 +34,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(title, {
       body,
       icon: notif.icon || '/icons/icon-512.png',
-      badge: '/icons/icon-192.png',
+      badge: '/icons/badge-monochrome.png',
       tag,
       renotify: true,
       vibrate: [160, 80, 160],
