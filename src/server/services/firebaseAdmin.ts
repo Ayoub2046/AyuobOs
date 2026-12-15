@@ -277,6 +277,8 @@ export async function sendFcmPushToTokens(
   const linkPath = payload.link && payload.link.startsWith('/') ? payload.link : '/notifications';
   const origin = buildPublicOrigin();
   const fullLink = origin ? `${origin}${linkPath}` : linkPath;
+  const fullIcon = origin ? `${origin}/icons/icon-512.png` : '/icons/icon-512.png';
+  const fullBadge = origin ? `${origin}/icons/icon-192.png` : '/icons/icon-192.png';
   const tag = payload.tag || `ayuob-${payload.type || 'alert'}-${Date.now()}`;
 
   let sent = 0;
@@ -317,8 +319,8 @@ export async function sendFcmPushToTokens(
                   notification: {
                     title: payload.title,
                     body: payload.body,
-                    icon: '/icons/icon-192.png',
-                    badge: '/icons/icon-192.png',
+                    icon: fullIcon,
+                    badge: fullBadge,
                     tag,
                   },
                   fcm_options: {

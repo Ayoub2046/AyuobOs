@@ -33,7 +33,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      icon: notif.icon || '/icons/icon-192.png',
+      icon: notif.icon || '/icons/icon-512.png',
       badge: '/icons/icon-192.png',
       tag,
       renotify: true,

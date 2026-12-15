@@ -263,14 +263,14 @@ export async function showLocalDeviceNotification(
       const reg = await navigator.serviceWorker.ready;
       await reg.showNotification(title, {
         body,
-        icon: '/icons/icon-192.png',
+        icon: '/icons/icon-512.png',
         badge: '/icons/icon-192.png',
         data: { link },
         tag: `ayuob-local-${Date.now()}`,
       });
       return true;
     }
-    new window.Notification(title, { body, icon: '/icons/icon-192.png' });
+    new window.Notification(title, { body, icon: '/icons/icon-512.png' });
     return true;
   } catch {
     return false;

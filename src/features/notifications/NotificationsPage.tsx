@@ -19,6 +19,7 @@ import EmptyState from '../../components/ui/EmptyState';
 import ErrorBanner from '../../components/ui/ErrorBanner';
 import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import { useToast } from '../../components/ui/Toast';
+import { showAnimatedNotificationPopup } from '../../components/notifications/NotificationPopupStack';
 
 type CategoryTab = 'all' | 'tracker' | 'tasks' | 'projects' | 'general' | 'system' | 'others';
 type DateWindow = 'all' | 'today' | '7d' | '30d';
@@ -275,10 +276,18 @@ function NotificationsPageContent() {
         : '';
       toast.success('Reminders synced', `${result.created} new alert${result.created === 1 ? '' : 's'} found${pushSummary}`);
 
-      // If browser notifications are allowed and server Admin SDK isn't configured yet, deliver top alert locally
-      if (result.created > 0 && !result.push?.sent && getNotificationPermissionState() === 'granted' && result.alerts?.[0]) {
+      // Show animated AYUOB OS logo popup immediately for top newly discovered alert
+      if (result.created > 0 && result.alerts?.[0]) {
         const top = result.alerts[0];
-        void showLocalDeviceNotification(top.title, top.message, top.link);
+        showAnimatedNotificationPopup({
+          title: top.title,
+          message: top.message,
+          type: top.type,
+          link: top.link,
+        });
+        if (!result.push?.sent && getNotificationPermissionState() === 'granted') {
+          void showLocalDeviceNotification(top.title, top.message, top.link);
+        }
       }
 
       window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
@@ -334,17 +343,26 @@ function NotificationsPageContent() {
     try {
       setTestingPush(true);
       const res = await api.post<{ adminConfigured: boolean; devices: number; sent: number; failed: number; reason?: string }>('/api/notifications/push/test', {});
+      showAnimatedNotificationPopup({
+        title: 'AYUOB OS · Firebase Alerts Active!',
+        message: res.sent > 0
+          ? `Delivered to ${res.sent} registered device${res.sent === 1 ? '' : 's'}. Daily Tracker, Deadline & Task alerts are live.`
+          : 'Animated AYUOB OS notifications are active for your Daily Tracker, Project Deadlines & Tasks.',
+        type: 'daily_tracker',
+        link: '/notifications',
+        badgeLabel: res.sent > 0 ? 'Firebase Live ✓' : 'Live Preview',
+      });
       if (res.sent > 0) {
         toast.success('Firebase Push Delivered!', `Sent to ${res.sent} registered device${res.sent === 1 ? '' : 's'}.`);
       } else if (!res.adminConfigured) {
         const showedLocal = await showLocalDeviceNotification(
           'AYUOB OS · Device Alerts Ready',
-          'Browser push token is saved! Add FIREBASE_SERVICE_ACCOUNT_JSON in Vercel to receive pushes while the app is closed.',
+          'Browser push token is saved! Add FIREBASE_SERVICE_ACCOUNT_BASE64 in Vercel to receive pushes while the app is closed.',
           '/notifications',
         );
         toast.info(
           showedLocal ? 'Local test alert shown' : 'Firebase Web Token Saved',
-          'Add FIREBASE_SERVICE_ACCOUNT_JSON in Vercel Environment Variables to send background pushes when the browser is closed.',
+          'Import .env.vercel.firebase in Vercel Environment Variables for background pushes when closed.',
         );
       } else {
         toast.warning('No push sent', res.reason || 'Enable push notifications on this device first.');
@@ -397,8 +415,11 @@ function NotificationsPageContent() {
       {/* Top Header Row */}
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
         <div className="d-flex align-items-center gap-3">
-          <span className="notif-hero-icon" aria-hidden="true">
-            <i className="bi bi-bell-fill" />
+          <span className="notif-hero-icon notif-hero-brand" aria-hidden="true">
+            <img src="/icons/icon-192.png" alt="AYUOB OS" className="notif-hero-logo-img" />
+            <span className="notif-hero-bell-badge">
+              <i className="bi bi-bell-fill" />
+            </span>
           </span>
           <div>
             <h1 className="page-title fw-bold mb-0">Notifications</h1>
@@ -506,14 +527,17 @@ function NotificationsPageContent() {
                 className="mb-2"
               />
               <div className="d-flex flex-column gap-2">
-                {pageItems.map((n) => {
+                {pageItems.map((n, idx) => {
                   const vis = visualFor(n);
                   const isChecked = selection.isSelected(n.id);
                   return (
                     <div
                       key={n.id}
-                      className={`notif-card-v2 ${!n.read ? 'is-unread' : ''} ${isChecked ? 'selectable-card-selected' : ''}`}
-                      style={{ ['--notif-stripe' as string]: vis.stripe }}
+                      className={`notif-card-v2 notif-card-animated ${!n.read ? 'is-unread' : ''} ${isChecked ? 'selectable-card-selected' : ''}`}
+                      style={{
+                        ['--notif-stripe' as string]: vis.stripe,
+                        animationDelay: `${Math.min(idx * 40, 260)}ms`,
+                      }}
                     >
                       <input
                         type="checkbox"
@@ -768,9 +792,11 @@ function NotificationsPageContent() {
               </span>
             </div>
 
-            <div className="notif-cta-bell" aria-hidden="true">
-              <i className="bi bi-bell-fill" />
-              <span className="notif-cta-dot" />
+            <div className="notif-cta-bell notif-cta-brand-emblem" aria-hidden="true">
+              <img src="/icons/icon-192.png" alt="AYUOB OS" className="notif-cta-logo-img" />
+              <span className="notif-cta-bell-chip">
+                <i className="bi bi-bell-fill" />
+              </span>
             </div>
 
             <h3 className="fw-bold mb-1" style={{ fontSize: '1.02rem', color: '#0c2444' }}>

@@ -4548,3 +4548,607 @@ button.proj-detail-kpi:hover {
 
 
 
+
+
+/* ============================================================================
+   AYUOB OS — Branded Notification Logo & Executive Popup Animations
+   ============================================================================ */
+
+@keyframes ayuobBellSwing {
+  0% { transform: rotate(0deg); }
+  14% { transform: rotate(16deg); }
+  28% { transform: rotate(-14deg); }
+  42% { transform: rotate(11deg); }
+  56% { transform: rotate(-8deg); }
+  72% { transform: rotate(4deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes ayuobPulseHalo {
+  0% { transform: scale(1); opacity: 0.72; }
+  75% { transform: scale(1.75); opacity: 0; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+
+@keyframes ayuobPopoverSpring {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.94);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ayuobNotifPopIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(38px, -10px, 0) scale(0.92);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(-4px, 0, 0) scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ayuobNotifPopOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(32px, -8px, 0) scale(0.93);
+  }
+}
+
+@keyframes ayuobNotifProgress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes ayuobNotifItemEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ayuobToastSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(24px, 12px, 0) scale(0.95);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(-2px, 0, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Navbar Branded Bell Trigger */
+.ayuob-bell-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 11px 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--ayuob-border);
+  background: var(--ayuob-card);
+  color: var(--ayuob-text);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  transition: transform 0.16s ease, box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+.ayuob-bell-trigger:hover,
+.ayuob-bell-trigger.is-open {
+  border-color: #97f827;
+  box-shadow: 0 6px 18px rgba(12, 36, 68, 0.12), 0 0 0 3px rgba(151, 248, 39, 0.18);
+  transform: translateY(-1px);
+}
+.ayuob-bell-trigger.has-unread {
+  border-color: rgba(132, 230, 31, 0.65);
+  background: linear-gradient(135deg, rgba(12, 36, 68, 0.04) 0%, rgba(151, 248, 39, 0.12) 100%);
+}
+[data-bs-theme='dark'] .ayuob-bell-trigger.has-unread {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.85) 0%, rgba(151, 248, 39, 0.16) 100%);
+}
+.ayuob-bell-logo-chip {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #08172b;
+  border: 1.5px solid rgba(151, 248, 39, 0.55);
+  box-shadow: 0 2px 6px rgba(8, 23, 43, 0.25);
+  flex-shrink: 0;
+}
+.ayuob-bell-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ayuob-bell-icon {
+  font-size: 0.96rem;
+  color: #0c2444;
+  transform-origin: top center;
+}
+[data-bs-theme='dark'] .ayuob-bell-icon {
+  color: #e2e8f0;
+}
+.ayuob-bell-trigger.is-ringing .ayuob-bell-icon,
+.ayuob-bell-trigger:hover .ayuob-bell-icon {
+  animation: ayuobBellSwing 0.85s ease-in-out;
+}
+.ayuob-bell-count {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 3px 10px rgba(239, 68, 68, 0.42);
+}
+.ayuob-bell-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.55);
+  animation: ayuobPulseHalo 2s ease-out infinite;
+  pointer-events: none;
+}
+
+/* Navbar Animated Notification Popover */
+.ayuob-notif-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 372px;
+  max-width: calc(100vw - 24px);
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--ayuob-card);
+  border: 1px solid var(--ayuob-border);
+  box-shadow: 0 22px 54px rgba(8, 23, 43, 0.22), 0 4px 16px rgba(8, 23, 43, 0.08);
+  z-index: 1090;
+  transform-origin: top right;
+  animation: ayuobPopoverSpring 0.3s cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+.ayuob-notif-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 15px;
+  background: linear-gradient(125deg, #061529 0%, #0c2444 65%, #123664 100%);
+  border-bottom: 1px solid rgba(151, 248, 39, 0.2);
+}
+.ayuob-notif-popover-logo-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 1.5px solid rgba(151, 248, 39, 0.5);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  flex-shrink: 0;
+}
+.ayuob-notif-popover-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ayuob-notif-popover-head-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.ayuob-notif-popover-head-btn:hover:not(:disabled) {
+  background: rgba(151, 248, 39, 0.24);
+  border-color: rgba(151, 248, 39, 0.6);
+  transform: translateY(-1px);
+}
+.ayuob-notif-popover-head-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ayuob-notif-popover-list {
+  max-height: 350px;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ayuob-notif-popover-item {
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ayuob-text);
+  border-radius: 13px;
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  animation: ayuobNotifItemEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.ayuob-notif-popover-item.is-unread {
+  background: rgba(37, 99, 235, 0.055);
+  border-color: rgba(37, 99, 235, 0.12);
+}
+[data-bs-theme='dark'] .ayuob-notif-popover-item.is-unread {
+  background: rgba(151, 248, 39, 0.07);
+  border-color: rgba(151, 248, 39, 0.16);
+}
+.ayuob-notif-popover-item:hover {
+  background: var(--ayuob-soft);
+  border-color: var(--ayuob-border);
+  transform: translateX(2px);
+}
+.ayuob-notif-popover-item-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+.ayuob-notif-popover-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #84e61f;
+  box-shadow: 0 0 0 3px rgba(132, 230, 31, 0.22);
+  flex-shrink: 0;
+}
+.ayuob-notif-popover-foot {
+  padding: 10px 12px;
+  border-top: 1px solid var(--ayuob-border);
+  background: var(--ayuob-soft);
+}
+
+/* Floating Animated Logo Notification Popup Stack */
+.ayuob-notif-popup-stack {
+  position: fixed;
+  top: 76px;
+  right: 20px;
+  z-index: 1120;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 390px;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+.ayuob-notif-popup {
+  position: relative;
+  pointer-events: auto;
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(12, 36, 68, 0.12);
+  box-shadow: 0 20px 46px rgba(8, 23, 43, 0.22), 0 4px 14px rgba(8, 23, 43, 0.08);
+  animation: ayuobNotifPopIn 0.44s cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+[data-bs-theme='dark'] .ayuob-notif-popup {
+  background: rgba(11, 24, 46, 0.96);
+  border-color: rgba(151, 248, 39, 0.25);
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.55);
+}
+.ayuob-notif-popup.is-closing {
+  animation: ayuobNotifPopOut 0.25s ease-in forwards;
+}
+.ayuob-notif-popup-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 14px 15px 15px;
+}
+.ayuob-notif-popup-logo-wrap {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  padding: 2px;
+  background: linear-gradient(135deg, #97f827 0%, #0c2444 100%);
+  box-shadow: 0 8px 18px rgba(8, 23, 43, 0.24);
+  flex-shrink: 0;
+}
+.ayuob-notif-popup-logo {
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  object-fit: cover;
+  display: block;
+}
+.ayuob-notif-popup-subbadge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.62rem;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.24);
+}
+[data-bs-theme='dark'] .ayuob-notif-popup-subbadge {
+  border-color: #0b182e;
+}
+.ayuob-notif-popup-brand {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #0c2444;
+}
+[data-bs-theme='dark'] .ayuob-notif-popup-brand {
+  color: #97f827;
+}
+.ayuob-notif-popup-pill {
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.ayuob-notif-popup-close {
+  border: 0;
+  background: transparent;
+  color: var(--ayuob-muted);
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.ayuob-notif-popup-close:hover {
+  background: var(--ayuob-soft);
+  color: var(--ayuob-text);
+}
+.ayuob-notif-popup-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ayuob-text);
+}
+.ayuob-notif-popup-msg {
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--ayuob-muted);
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ayuob-notif-popup-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--ayuob-muted);
+}
+.ayuob-notif-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #84e61f;
+  box-shadow: 0 0 0 3px rgba(132, 230, 31, 0.25);
+}
+.ayuob-notif-popup-action {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #0c2444;
+  color: #97f827 !important;
+  text-decoration: none;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+.ayuob-notif-popup-action:hover {
+  background: #08172b;
+  transform: translateY(-1px);
+}
+.ayuob-notif-popup-progress {
+  height: 3.5px;
+  width: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--popup-accent, #84e61f), #97f827);
+  animation: ayuobNotifProgress var(--popup-duration, 6500ms) linear forwards;
+}
+.ayuob-notif-popup.is-paused .ayuob-notif-popup-progress {
+  animation-play-state: paused;
+}
+
+/* Upgraded Animated Toast Stack with AYUOB OS Logo Badge */
+.ayuob-toast-pop {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px !important;
+  box-shadow: 0 14px 34px rgba(8, 23, 43, 0.16) !important;
+  animation: ayuobToastSlideIn 0.36s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+.ayuob-toast-logo-badge {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  overflow: visible;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ayuob-toast-logo-img {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1px solid rgba(151, 248, 39, 0.45);
+}
+.ayuob-toast-kind-dot {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  font-size: 0.74rem;
+  background: var(--ayuob-card);
+  border-radius: 50%;
+  line-height: 1;
+}
+.ayuob-toast-bar {
+  height: 2.5px;
+  width: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #97f827, #22c55e);
+  animation: ayuobNotifProgress 4500ms linear forwards;
+}
+
+/* Notifications Page Branded App Logo Hero & Push Card Emblem */
+.notif-hero-brand {
+  position: relative;
+  padding: 3px;
+  background: linear-gradient(135deg, #0c2444 0%, #97f827 100%) !important;
+  overflow: visible;
+}
+.notif-hero-logo-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 13px;
+  object-fit: cover;
+  display: block;
+}
+.notif-hero-bell-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #97f827;
+  color: #08172b;
+  border: 2.5px solid var(--ayuob-bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  box-shadow: 0 4px 10px rgba(8, 23, 43, 0.25);
+  animation: ayuobBellSwing 3.5s ease-in-out infinite;
+}
+.notif-cta-brand-emblem {
+  position: relative;
+  width: 64px !important;
+  height: 64px !important;
+  padding: 3px;
+  border-radius: 18px !important;
+  background: linear-gradient(135deg, #08172b 0%, #97f827 100%) !important;
+  box-shadow: 0 12px 26px rgba(8, 23, 43, 0.25);
+  overflow: visible !important;
+}
+.notif-cta-logo-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 15px;
+  object-fit: cover;
+  display: block;
+}
+.notif-cta-bell-chip {
+  position: absolute;
+  right: -7px;
+  top: -7px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ef4444;
+  color: #ffffff;
+  border: 2.5px solid #e6fbcc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.66rem;
+  box-shadow: 0 4px 10px rgba(239, 68, 68, 0.35);
+}
+.notif-card-animated {
+  animation: ayuobNotifItemEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (max-width: 767.98px) {
+  .ayuob-notif-popup-stack {
+    top: 66px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
+  .ayuob-notif-popover {
+    position: fixed;
+    top: 64px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ayuob-notif-popup,
+  .ayuob-notif-popover,
+  .ayuob-notif-popover-item,
+  .ayuob-toast-pop,
+  .notif-card-animated,
+  .ayuob-bell-pulse,
+  .notif-hero-bell-badge {
+    animation: none !important;
+  }
+}

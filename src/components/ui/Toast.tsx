@@ -76,15 +76,19 @@ export function ToastStack() {
   return (
     <div className="toast-stack" aria-live="polite" aria-atomic="true">
       {items.map((t) => (
-        <div key={t.id} className={`toast show border-0 shadow-sm bg-body border-start border-4 ${borders[t.kind]}`} role="alert">
+        <div key={t.id} className={`toast show ayuob-toast-pop border-0 bg-body border-start border-4 ${borders[t.kind]}`} role="alert">
           <div className="toast-body d-flex align-items-start gap-2">
-            <i className={`bi ${icons[t.kind]} mt-1`} />
-            <div className="flex-grow-1">
-              <div className="fw-semibold">{t.title}</div>
+            <span className="ayuob-toast-logo-badge flex-shrink-0" aria-hidden="true">
+              <img src="/icons/icon-192.png" alt="" className="ayuob-toast-logo-img" />
+              <i className={`bi ${icons[t.kind]} ayuob-toast-kind-dot`} />
+            </span>
+            <div className="flex-grow-1 min-w-0">
+              <div className="fw-semibold" style={{ fontSize: '0.86rem' }}>{t.title}</div>
               {t.message && <div className="small text-muted-ayuob">{t.message}</div>}
             </div>
             <button type="button" className="btn-close btn-sm" aria-label="Close" onClick={() => dismissToast(t.id)} />
           </div>
+          <div className="ayuob-toast-bar" aria-hidden="true" />
         </div>
       ))}
     </div>

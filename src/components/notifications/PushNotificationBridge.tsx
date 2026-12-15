@@ -1,13 +1,13 @@
 import { useEffect } from 'react';
 import { useAuthOptional } from '../../hooks/useAuth';
 import { subscribeForegroundMessages, syncFirebaseTokenSilently } from '../../services/firebaseMessaging';
-import { pushToast } from '../ui/Toast';
+import NotificationPopupStack, { showAnimatedNotificationPopup } from './NotificationPopupStack';
 
 /**
  * Global Firebase Cloud Messaging bridge mounted inside AppShell:
  * - Keeps the active device's FCM token refreshed when push permission is granted
- * - Displays incoming foreground FCM alerts as live toasts & refreshes badge counts
- * - Refreshes notification badge counts when the Service Worker delivers a background push
+ * - Displays incoming foreground FCM alerts & SW pushes as animated AYUOB OS logo popups
+ * - Refreshes navbar & sidebar unread badge counts immediately
  */
 export default function PushNotificationBridge() {
   const auth = useAuthOptional();
@@ -26,8 +26,13 @@ export default function PushNotificationBridge() {
       const title = payload.notification?.title || payload.data?.title || 'AYUOB OS Alert';
       const body = payload.notification?.body || payload.data?.body || '';
       const alertType = payload.data?.type || 'system';
-      const kind = alertType === 'overdue' ? 'warning' : 'info';
-      pushToast(kind, title, body || undefined);
+      const link = payload.data?.link || '/notifications';
+      showAnimatedNotificationPopup({
+        title,
+        message: body || undefined,
+        type: alertType,
+        link,
+      });
       window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
     }).then((unsub) => {
       if (active) unsubscribeFcm = unsub;
@@ -36,6 +41,12 @@ export default function PushNotificationBridge() {
 
     const onSwMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'AYUOB_PUSH_RECEIVED') {
+        showAnimatedNotificationPopup({
+          title: event.data.title || 'AYUOB OS Alert',
+          message: event.data.body || undefined,
+          type: event.data.alertType || 'system',
+          link: event.data.link || '/notifications',
+        });
         window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
       }
     };
@@ -53,5 +64,5 @@ export default function PushNotificationBridge() {
     };
   }, [userId]);
 
-  return null;
+  return <NotificationPopupStack />;
 }

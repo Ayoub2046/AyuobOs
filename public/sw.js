@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'ayuob-os-v2';
+const CACHE_VERSION = 'ayuob-os-v3';
 const PRECACHE_URLS = [
   '/offline.html',
   '/manifest.webmanifest',
@@ -164,7 +164,7 @@ self.addEventListener('push', (event) => {
     (async () => {
       await self.registration.showNotification(title, {
         body,
-        icon: notif.icon || '/icons/icon-192.png',
+        icon: notif.icon || '/icons/icon-512.png',
         badge: '/icons/icon-192.png',
         tag,
         renotify: true,
