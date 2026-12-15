@@ -29,6 +29,7 @@ const timezones = [
 ];
 
 const defaultNotifPrefs: Record<string, boolean> = {
+  missing_work_reminders: true,
   daily_tracker: true,
   upcoming_deadline: true,
   overdue: true,
@@ -39,6 +40,7 @@ const defaultNotifPrefs: Record<string, boolean> = {
 };
 
 const notifPrefLabels: Record<string, string> = {
+  missing_work_reminders: 'Every-5-Min Missing Work Reminders',
   daily_tracker: 'Daily Tracker Habits',
   upcoming_deadline: 'Project Deadlines',
   overdue: 'Overdue Tasks',

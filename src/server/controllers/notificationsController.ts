@@ -13,7 +13,13 @@ import {
   removePushToken,
   removePushTokenById,
 } from '../services/pushTokenStore.js';
-import { sendTestPushForUser, syncAndDispatchAlertsForUser } from '../services/pushAlertEngine.js';
+import {
+  dispatchMissingWorkReminderForUser,
+  getMissingWorkSnapshotForUser,
+  MISSING_WORK_LINK,
+  sendTestPushForUser,
+  syncAndDispatchAlertsForUser,
+} from '../services/pushAlertEngine.js';
 import { env } from '../config/env.js';
 
 function getRequestOrigin(req: Request): string | undefined {
@@ -133,6 +139,49 @@ export const notificationsController = {
     ok(res, { removed: true });
   },
 
+  /** Returns live breakdown of everything missing today across the entire application. */
+  async missingToday(req: Request, res: Response) {
+    const db = getAdmin();
+    const [{ snapshot, enabled, intervalMinutes }, lastRowRes] = await Promise.all([
+      getMissingWorkSnapshotForUser(req.userId),
+      db
+        .from('notifications')
+        .select('created_at')
+        .eq('user_id', req.userId)
+        .eq('link', MISSING_WORK_LINK)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    const lastSentAt = (lastRowRes.data as { created_at?: string } | null)?.created_at ?? null;
+    const intervalMs = Math.max(1, intervalMinutes) * 60_000;
+    const elapsedMs = lastSentAt ? Math.max(0, Date.now() - Date.parse(lastSentAt)) : Number.POSITIVE_INFINITY;
+    const nextReminderInSeconds =
+      !enabled || intervalMinutes <= 0 || snapshot.totalMissing === 0
+        ? 0
+        : elapsedMs >= intervalMs
+          ? 0
+          : Math.ceil((intervalMs - elapsedMs) / 1000);
+
+    ok(res, {
+      enabled,
+      intervalMinutes,
+      lastSentAt,
+      nextReminderInSeconds,
+      snapshot,
+    });
+  },
+
+  /** Triggers an immediate or 5-minute-gated missing-work reminder push to all registered devices. */
+  async remindNow(req: Request, res: Response) {
+    const force = req.body?.force === true;
+    const result = await dispatchMissingWorkReminderForUser(req.userId, {
+      force,
+      origin: getRequestOrigin(req),
+    });
+    ok(res, result);
+  },
+
   /** Sends an immediate (or optionally 5s-delayed for lock-screen testing) push notification. */
   async testPush(req: Request, res: Response) {
     const rawDelay = Number(req.body?.delay_seconds ?? 0);
@@ -166,29 +215,50 @@ export const notificationsController = {
     }
 
     const userIds = await listUsersWithPushTokens();
-    const results: Array<{ userId: string; created: number; sent: number; failed: number; error?: string }> = [];
+    const origin = getRequestOrigin(req);
+    const mode = String(req.query.mode ?? '').toLowerCase();
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const results: Array<{ userId: string; created: number; sent: number; failed: number; skipped?: boolean; error?: string }> = [];
 
-    for (const userId of userIds) {
-      try {
-        const summary = await syncAndDispatchAlertsForUser(userId, { sendPush: true });
-        results.push({
-          userId,
-          created: summary.created,
-          sent: summary.push.sent,
-          failed: summary.push.failed,
-        });
-      } catch (err) {
-        results.push({
-          userId,
-          created: 0,
-          sent: 0,
-          failed: 0,
-          error: err instanceof Error ? err.message : 'Sync failed',
-        });
-      }
-    }
+    await Promise.all(
+      userIds.map(async (userId) => {
+        try {
+          if (mode === 'missing-work') {
+            const rem = await dispatchMissingWorkReminderForUser(userId, { force, origin });
+            results.push({
+              userId,
+              created: rem.skipped ? 0 : 1,
+              sent: rem.push.sent,
+              failed: rem.push.failed,
+              skipped: rem.skipped,
+            });
+            return;
+          }
+
+          const [syncRes, remRes] = await Promise.all([
+            syncAndDispatchAlertsForUser(userId, { sendPush: true, origin }),
+            dispatchMissingWorkReminderForUser(userId, { force, origin }),
+          ]);
+          results.push({
+            userId,
+            created: syncRes.created + (remRes.skipped ? 0 : 1),
+            sent: syncRes.push.sent + remRes.push.sent,
+            failed: syncRes.push.failed + remRes.push.failed,
+          });
+        } catch (err) {
+          results.push({
+            userId,
+            created: 0,
+            sent: 0,
+            failed: 0,
+            error: err instanceof Error ? err.message : 'Sync failed',
+          });
+        }
+      }),
+    );
 
     ok(res, {
+      mode: mode || 'full',
       usersProcessed: userIds.length,
       totalCreated: results.reduce((s, r) => s + r.created, 0),
       totalPushesSent: results.reduce((s, r) => s + r.sent, 0),

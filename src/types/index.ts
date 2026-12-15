@@ -426,6 +426,7 @@ export interface UiPreferences {
   starred_projects?: string[];
   learning_track?: LearningTrack;
   business_logo?: string | null;
+  reminder_interval_minutes?: number;
 }
 
 export interface UserSettings {

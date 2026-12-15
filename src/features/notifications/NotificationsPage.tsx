@@ -27,6 +27,7 @@ type DateWindow = 'all' | 'today' | '7d' | '30d';
 const PAGE_SIZE = 8;
 
 const ALERT_PREF_OPTIONS: Array<{ key: string; label: string; icon: string }> = [
+  { key: 'missing_work_reminders', label: 'Every-5-Min Missing Work', icon: 'bi-clock-history' },
   { key: 'daily_tracker', label: 'Daily Tracker Habits', icon: 'bi-calendar2-check-fill' },
   { key: 'upcoming_deadline', label: 'Project Deadlines', icon: 'bi-hourglass-split' },
   { key: 'overdue', label: 'Overdue Tasks', icon: 'bi-exclamation-circle-fill' },
@@ -34,6 +35,43 @@ const ALERT_PREF_OPTIONS: Array<{ key: string; label: string; icon: string }> = 
   { key: 'calendar_event', label: 'Calendar Events', icon: 'bi-alarm-fill' },
   { key: 'goal_reminder', label: 'Goal Targets', icon: 'bi-trophy-fill' },
 ];
+
+interface MissingWorkStatusResponse {
+  enabled: boolean;
+  intervalMinutes: number;
+  lastSentAt: string | null;
+  nextReminderInSeconds: number;
+  snapshot: {
+    date: string;
+    totalMissing: number;
+    habits: Array<{ id: string; title: string; link: string }>;
+    tasks: Array<{ id: string; title: string; link: string }>;
+    deadlines: Array<{ id: string; title: string; link: string }>;
+    milestones: Array<{ id: string; title: string; link: string }>;
+    events: Array<{ id: string; title: string; link: string }>;
+    university: Array<{ id: string; title: string; link: string }>;
+    goals: Array<{ id: string; title: string; link: string }>;
+    focus: { goalMinutes: number; loggedMinutes: number; remainingMinutes: number };
+    summaryTitle: string;
+    summaryBody: string;
+  };
+}
+
+const INTERVAL_CHOICES: Array<{ mins: number; label: string }> = [
+  { mins: 5, label: '5m' },
+  { mins: 10, label: '10m' },
+  { mins: 15, label: '15m' },
+  { mins: 30, label: '30m' },
+  { mins: 60, label: '1h' },
+  { mins: 0, label: 'Off' },
+];
+
+function fmtCountdown(sec: number): string {
+  if (sec <= 0) return 'Due now';
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`;
+}
 
 const notifVisual: Record<string, { icon: string; bg: string; color: string; stripe: string }> = {
   daily_tracker: {
@@ -144,6 +182,9 @@ function NotificationsPageContent() {
   const [delayedTestCountdown, setDelayedTestCountdown] = useState<number | null>(null);
   const [pushState, setPushState] = useState<'default' | 'granted' | 'denied' | 'unsupported'>('default');
   const [pushStatus, setPushStatus] = useState<PushStatusResponse | null>(null);
+  const [missingStatus, setMissingStatus] = useState<MissingWorkStatusResponse | null>(null);
+  const [remindingNow, setRemindingNow] = useState(false);
+  const [nextSec, setNextSec] = useState<number>(0);
 
   const allNotifications = useApiList<AppNotification>('/api/notifications', {
     page_size: 200,
@@ -154,8 +195,15 @@ function NotificationsPageContent() {
 
   const loadPushStatus = useCallback(async () => {
     try {
-      const status = await api.get<PushStatusResponse>('/api/notifications/push/status');
+      const [status, missing] = await Promise.all([
+        api.get<PushStatusResponse>('/api/notifications/push/status'),
+        api.get<MissingWorkStatusResponse>('/api/notifications/missing-today').catch(() => null),
+      ]);
       setPushStatus(status);
+      if (missing) {
+        setMissingStatus(missing);
+        setNextSec(missing.nextReminderInSeconds);
+      }
     } catch {
       // Non-fatal
     }
@@ -165,6 +213,14 @@ function NotificationsPageContent() {
     setPushState(getNotificationPermissionState());
     void loadPushStatus();
   }, [loadPushStatus]);
+
+  useEffect(() => {
+    if (nextSec <= 0) return;
+    const t = window.setInterval(() => {
+      setNextSec((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [nextSec > 0]);
 
   // Reset pagination whenever filters change
   useEffect(() => {
@@ -420,8 +476,73 @@ function NotificationsPageContent() {
         notification_preferences: { ...current, [key]: enabled },
       });
       toast.success(enabled ? 'Alert enabled' : 'Alert muted');
+      await loadPushStatus();
     } catch (err) {
       toast.error('Could not save preference', err instanceof Error ? err.message : undefined);
+    }
+  }
+
+  async function setReminderInterval(mins: number) {
+    try {
+      const currentPrefs = settings?.notification_preferences ?? {};
+      await updateSettings({
+        ui_preferences: { reminder_interval_minutes: mins },
+        notification_preferences: { ...currentPrefs, missing_work_reminders: mins > 0 },
+      });
+      toast.success(mins > 0 ? `Missing-work reminders set to every ${mins} min` : 'Auto-reminders paused');
+      await loadPushStatus();
+    } catch (err) {
+      toast.error('Could not update reminder interval', err instanceof Error ? err.message : undefined);
+    }
+  }
+
+  async function handleRemindMissingNow() {
+    try {
+      setRemindingNow(true);
+      const res = await api.post<MissingWorkStatusResponse & {
+        allCaughtUp: boolean;
+        skipped: boolean;
+        push: { sent: number; latencyMs?: number; adminConfigured: boolean; reason?: string };
+      }>('/api/notifications/remind-now', { force: true });
+
+      setMissingStatus({
+        enabled: res.enabled,
+        intervalMinutes: res.intervalMinutes,
+        lastSentAt: res.lastSentAt,
+        nextReminderInSeconds: res.nextReminderInSeconds,
+        snapshot: res.snapshot,
+      });
+      setNextSec(res.nextReminderInSeconds);
+
+      if (res.allCaughtUp) {
+        toast.success('All caught up today!', 'Every daily habit, task, and deadline scheduled for today is complete.');
+      } else {
+        const primaryLink = res.snapshot.habits.length > 0 ? '/tracker' : res.snapshot.tasks.length > 0 ? '/tasks' : '/dashboard';
+        showAnimatedNotificationPopup({
+          title: res.snapshot.summaryTitle,
+          message: res.snapshot.summaryBody,
+          type: res.snapshot.habits.length > 0 ? 'daily_tracker' : 'task_reminder',
+          link: primaryLink,
+          badgeLabel: `Every ${res.intervalMinutes || 5}m`,
+        });
+        if (res.push.sent > 0) {
+          toast.success(
+            'Missing Work Alert Sent!',
+            `Pushed to ${res.push.sent} device${res.push.sent === 1 ? '' : 's'}${res.push.latencyMs ? ` in ${res.push.latencyMs}ms` : ''}.`,
+          );
+        } else if (getNotificationPermissionState() === 'granted') {
+          void showLocalDeviceNotification(res.snapshot.summaryTitle, res.snapshot.summaryBody, primaryLink);
+          toast.info('Reminder shown', res.push.reason || 'Checked all missing work for today.');
+        } else {
+          toast.info('Missing work scanned', res.snapshot.summaryBody);
+        }
+        window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
+        await allNotifications.reload();
+      }
+    } catch (err) {
+      toast.error('Could not send missing work reminder', err instanceof Error ? err.message : undefined);
+    } finally {
+      setRemindingNow(false);
     }
   }
 
@@ -807,6 +928,126 @@ function NotificationsPageContent() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Every-5-Min Missing Work Coach Card */}
+          <div className="dash-card p-3">
+            <div className="d-flex align-items-center justify-content-between gap-2 mb-2">
+              <div className="d-flex align-items-center gap-2 min-w-0">
+                <i className="bi bi-clock-history text-primary fs-5" />
+                <h3 className="h6 fw-bold mb-0 text-truncate">Missing Work Coach</h3>
+              </div>
+              {(() => {
+                const activeMins = settings?.ui_preferences?.reminder_interval_minutes ?? missingStatus?.intervalMinutes ?? 5;
+                const isOn = settings?.notification_preferences?.missing_work_reminders !== false && activeMins > 0;
+                return (
+                  <span
+                    className="badge rounded-pill fw-semibold"
+                    style={isOn
+                      ? { background: '#dcfce7', color: '#166534', fontSize: '0.68rem' }
+                      : { background: 'var(--ayuob-soft)', color: 'var(--ayuob-muted)', fontSize: '0.68rem' }}
+                  >
+                    {isOn ? `Every ${activeMins}m · Active` : 'Paused'}
+                  </span>
+                );
+              })()}
+            </div>
+
+            <p className="text-muted-ayuob mb-2" style={{ fontSize: '0.75rem' }}>
+              Scans your Daily Habit Tracker, Tasks, Project Deadlines, University, Calendar &amp; Goals and reminds you of unfinished work today.
+            </p>
+
+            {/* Live Missing Counts Breakdown */}
+            {missingStatus && (
+              <div className="rounded-3 p-2 mb-2" style={{ background: 'var(--ayuob-soft)', border: '1px solid var(--ayuob-border)' }}>
+                {missingStatus.snapshot.totalMissing === 0 ? (
+                  <div className="d-flex align-items-center gap-2 small fw-semibold text-success">
+                    <i className="bi bi-check-circle-fill" />
+                    <span>All habits, tasks &amp; deadlines done today!</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="d-flex flex-wrap gap-1 mb-2">
+                      {missingStatus.snapshot.habits.length > 0 && (
+                        <a href="/tracker" className="badge rounded-pill text-decoration-none" style={{ background: 'rgba(13,148,136,0.15)', color: '#0f766e', fontSize: '0.68rem' }}>
+                          <i className="bi bi-calendar2-check-fill me-1" />{missingStatus.snapshot.habits.length} Habit{missingStatus.snapshot.habits.length === 1 ? '' : 's'}
+                        </a>
+                      )}
+                      {missingStatus.snapshot.tasks.length > 0 && (
+                        <a href="/tasks" className="badge rounded-pill text-decoration-none" style={{ background: 'rgba(37,99,235,0.14)', color: '#1d4ed8', fontSize: '0.68rem' }}>
+                          <i className="bi bi-check2-square me-1" />{missingStatus.snapshot.tasks.length} Task{missingStatus.snapshot.tasks.length === 1 ? '' : 's'}
+                        </a>
+                      )}
+                      {missingStatus.snapshot.deadlines.length > 0 && (
+                        <a href="/projects" className="badge rounded-pill text-decoration-none" style={{ background: 'rgba(234,88,12,0.14)', color: '#c2410c', fontSize: '0.68rem' }}>
+                          <i className="bi bi-hourglass-split me-1" />{missingStatus.snapshot.deadlines.length} Deadline{missingStatus.snapshot.deadlines.length === 1 ? '' : 's'}
+                        </a>
+                      )}
+                      {missingStatus.snapshot.university.length > 0 && (
+                        <a href="/university" className="badge rounded-pill text-decoration-none" style={{ background: 'rgba(124,58,237,0.14)', color: '#6d28d9', fontSize: '0.68rem' }}>
+                          <i className="bi bi-mortarboard-fill me-1" />{missingStatus.snapshot.university.length} Uni
+                        </a>
+                      )}
+                      {missingStatus.snapshot.events.length > 0 && (
+                        <a href="/calendar" className="badge rounded-pill text-decoration-none" style={{ background: 'rgba(79,70,229,0.14)', color: '#4338ca', fontSize: '0.68rem' }}>
+                          <i className="bi bi-alarm-fill me-1" />{missingStatus.snapshot.events.length} Event{missingStatus.snapshot.events.length === 1 ? '' : 's'}
+                        </a>
+                      )}
+                      {missingStatus.snapshot.goals.length > 0 && (
+                        <a href="/goals" className="badge rounded-pill text-decoration-none" style={{ background: 'rgba(245,158,11,0.16)', color: '#b45309', fontSize: '0.68rem' }}>
+                          <i className="bi bi-trophy-fill me-1" />{missingStatus.snapshot.goals.length} Goal{missingStatus.snapshot.goals.length === 1 ? '' : 's'}
+                        </a>
+                      )}
+                    </div>
+                    <div className="small text-muted-ayuob" style={{ fontSize: '0.72rem', lineHeight: 1.35 }}>
+                      {missingStatus.snapshot.summaryBody}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Quick Interval Selector */}
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <span className="small fw-semibold text-muted-ayuob" style={{ fontSize: '0.72rem' }}>Repeat every:</span>
+              <div className="d-flex flex-wrap gap-1">
+                {INTERVAL_CHOICES.map((choice) => {
+                  const currentMins =
+                    settings?.notification_preferences?.missing_work_reminders === false
+                      ? 0
+                      : (settings?.ui_preferences?.reminder_interval_minutes ?? missingStatus?.intervalMinutes ?? 5);
+                  const active = currentMins === choice.mins;
+                  return (
+                    <button
+                      key={choice.mins}
+                      type="button"
+                      className={`btn btn-sm rounded-pill px-2 py-0 fw-semibold ${active ? 'btn-accent' : 'btn-outline-secondary'}`}
+                      style={{ fontSize: '0.7rem', height: 24 }}
+                      onClick={() => void setReminderInterval(choice.mins)}
+                    >
+                      {choice.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="d-flex align-items-center justify-content-between gap-2">
+              <span className="text-muted-ayuob" style={{ fontSize: '0.7rem' }}>
+                <i className="bi bi-stopwatch me-1" />
+                Next auto-alert: <strong>{missingStatus?.snapshot.totalMissing === 0 ? 'Done today' : fmtCountdown(nextSec)}</strong>
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary-ayuob btn-sm rounded-pill px-3 fw-semibold"
+                style={{ fontSize: '0.74rem' }}
+                disabled={remindingNow}
+                onClick={() => void handleRemindMissingNow()}
+              >
+                <i className={`bi bi-bell-fill me-1 ${remindingNow ? 'spin' : ''}`} />
+                {remindingNow ? 'Sending…' : 'Remind Me Now'}
+              </button>
             </div>
           </div>
 

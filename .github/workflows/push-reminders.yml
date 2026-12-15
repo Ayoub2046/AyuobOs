@@ -1,0 +1,28 @@
+name: Every-5-Min Missing Work Push Reminders
+
+on:
+  schedule:
+    # Runs every 5 minutes 24/7 to check Daily Habit Tracker, Tasks, Deadlines,
+    # Calendar Events, University Hub & Goals and push missing work via Firebase FCM.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  dispatch-reminders:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Trigger AYUOB OS 5-Minute Missing Work Reminder
+        env:
+          APP_URL: ${{ vars.AYUOB_APP_URL || 'https://ayuobos.jsomtech.com' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET is not set in GitHub Repository Secrets yet."
+            echo "Add CRON_SECRET under GitHub -> Settings -> Secrets and variables -> Actions to activate 24/7 background pushes."
+            exit 0
+          fi
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL%/}/api/cron/notifications?mode=missing-work"
+          echo ""

@@ -16,6 +16,7 @@ type UiPreferences = {
   login_background_url?: string | null;
   login_background_path?: string | null;
   business_logo?: string | null;
+  reminder_interval_minutes?: number;
 };
 
 function formatSettingsRow(row: Record<string, unknown>) {

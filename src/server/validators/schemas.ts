@@ -208,6 +208,7 @@ export const uiPreferencesSchema = z.object({
     (v) => v === '' || /^https?:\/\//i.test(v) || v.startsWith('/') || (!v.includes('..') && !/^[a-z][a-z0-9+.-]*:/i.test(v)),
     'Enter a valid http(s) image URL or uploaded image path',
   ).nullable().optional(),
+  reminder_interval_minutes: z.number().int().min(0).max(1440).optional(),
 });
 
 export const loginBackgroundUpdate = z.object({

@@ -16,6 +16,8 @@ export const notificationsRouter = Router();
 notificationsRouter.get('/unread-count', asyncHandler(notificationsController.unreadCount));
 notificationsRouter.post('/read-all', asyncHandler(notificationsController.readAll));
 notificationsRouter.post('/sync', asyncHandler(notificationsController.sync));
+notificationsRouter.get('/missing-today', asyncHandler(notificationsController.missingToday));
+notificationsRouter.post('/remind-now', asyncHandler(notificationsController.remindNow));
 notificationsRouter.get('/push/status', asyncHandler(notificationsController.pushStatus));
 notificationsRouter.post('/push/register', asyncHandler(notificationsController.registerPush));
 notificationsRouter.delete('/push/register', asyncHandler(notificationsController.unregisterPush));
