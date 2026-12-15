@@ -30,14 +30,19 @@ self.addEventListener('push', (event) => {
   const link = data.link || (payload.fcmOptions && payload.fcmOptions.link) || '/notifications';
   const tag = data.tag || notif.tag || `ayuob-fcm-${Date.now()}`;
 
+  const iconUrl = new URL('/icons/icon-192.png', self.location.origin).href;
+  const badgeUrl = new URL('/icons/badge-monochrome.png', self.location.origin).href;
+
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
-      icon: notif.icon || '/icons/icon-512.png',
-      badge: '/icons/badge-monochrome.png',
+      icon: iconUrl,
+      badge: badgeUrl,
       tag,
       renotify: true,
-      vibrate: [160, 80, 160],
+      silent: false,
+      vibrate: [220, 100, 220],
+      timestamp: Date.now(),
       data: { link, type: data.type || 'system' },
     }),
   );

@@ -16,6 +16,13 @@ import {
 import { sendTestPushForUser, syncAndDispatchAlertsForUser } from '../services/pushAlertEngine.js';
 import { env } from '../config/env.js';
 
+function getRequestOrigin(req: Request): string | undefined {
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || '').split(',')[0].trim().toLowerCase();
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (host && proto === 'https') return `https://${host}`;
+  return undefined;
+}
+
 const pushRegisterSchema = z.object({
   token: z.string().trim().min(20, 'Invalid Firebase device token').max(1024),
   device_label: z.string().trim().max(120).optional(),
@@ -63,7 +70,10 @@ export const notificationsController = {
   async sync(req: Request, res: Response) {
     try {
       const sendPush = req.body?.send_push !== false;
-      const summary = await syncAndDispatchAlertsForUser(req.userId, { sendPush });
+      const summary = await syncAndDispatchAlertsForUser(req.userId, {
+        sendPush,
+        origin: getRequestOrigin(req),
+      });
       ok(res, summary);
     } catch (err) {
       throw new AppError(err instanceof Error ? err.message : 'Failed to sync reminders', 500, 'DATABASE_ERROR');
@@ -123,9 +133,14 @@ export const notificationsController = {
     ok(res, { removed: true });
   },
 
-  /** Sends an immediate test push notification to the signed-in user's registered devices. */
+  /** Sends an immediate (or optionally 5s-delayed for lock-screen testing) push notification. */
   async testPush(req: Request, res: Response) {
-    const result = await sendTestPushForUser(req.userId);
+    const rawDelay = Number(req.body?.delay_seconds ?? 0);
+    const delaySec = Number.isFinite(rawDelay) ? Math.min(8, Math.max(0, Math.round(rawDelay))) : 0;
+    if (delaySec > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delaySec * 1000));
+    }
+    const result = await sendTestPushForUser(req.userId, { origin: getRequestOrigin(req) });
     ok(res, result);
   },
 

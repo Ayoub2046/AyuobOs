@@ -259,18 +259,21 @@ export async function showLocalDeviceNotification(
 ): Promise<boolean> {
   if (getNotificationPermissionState() !== 'granted') return false;
   try {
+    const iconUrl = new URL('/icons/icon-192.png', window.location.origin).href;
+    const badgeUrl = new URL('/icons/badge-monochrome.png', window.location.origin).href;
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.ready;
       await reg.showNotification(title, {
         body,
-        icon: '/icons/icon-512.png',
-        badge: '/icons/badge-monochrome.png',
+        icon: iconUrl,
+        badge: badgeUrl,
         data: { link },
         tag: `ayuob-local-${Date.now()}`,
+        silent: false,
       });
       return true;
     }
-    new window.Notification(title, { body, icon: '/icons/icon-512.png' });
+    new window.Notification(title, { body, icon: iconUrl });
     return true;
   } catch {
     return false;

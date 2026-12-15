@@ -141,6 +141,7 @@ function NotificationsPageContent() {
   const [syncing, setSyncing] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [testingPush, setTestingPush] = useState(false);
+  const [delayedTestCountdown, setDelayedTestCountdown] = useState<number | null>(null);
   const [pushState, setPushState] = useState<'default' | 'granted' | 'denied' | 'unsupported'>('default');
   const [pushStatus, setPushStatus] = useState<PushStatusResponse | null>(null);
 
@@ -339,19 +340,46 @@ function NotificationsPageContent() {
     }
   }
 
-  async function handleTestPush() {
+  async function handleTestPush(delaySeconds = 0) {
     try {
       setTestingPush(true);
-      const res = await api.post<{ adminConfigured: boolean; devices: number; sent: number; failed: number; reason?: string }>('/api/notifications/push/test', {});
-      showAnimatedNotificationPopup({
-        title: 'AYUOB OS · Firebase Alerts Active!',
-        message: res.sent > 0
-          ? `Delivered to ${res.sent} registered device${res.sent === 1 ? '' : 's'}. Daily Tracker, Deadline & Task alerts are live.`
-          : 'Animated AYUOB OS notifications are active for your Daily Tracker, Project Deadlines & Tasks.',
-        type: 'daily_tracker',
-        link: '/notifications',
-        badgeLabel: res.sent > 0 ? 'Firebase Live ✓' : 'Live Preview',
-      });
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration('/');
+        await reg?.update().catch(() => undefined);
+      }
+
+      if (delaySeconds > 0) {
+        setDelayedTestCountdown(delaySeconds);
+        const timer = window.setInterval(() => {
+          setDelayedTestCountdown((prev) => {
+            if (prev === null || prev <= 1) {
+              window.clearInterval(timer);
+              return null;
+            }
+            return prev - 1;
+          });
+        }, 1000);
+        toast.info('Lock or minimize your phone now!', `A real Firebase push will pop out in ${delaySeconds} seconds.`);
+      }
+
+      const res = await api.post<{ adminConfigured: boolean; devices: number; sent: number; failed: number; reason?: string }>(
+        '/api/notifications/push/test',
+        delaySeconds > 0 ? { delay_seconds: delaySeconds } : {},
+      );
+      setDelayedTestCountdown(null);
+
+      if (delaySeconds === 0) {
+        showAnimatedNotificationPopup({
+          title: 'AYUOB OS · Alerts Active!',
+          message: res.sent > 0
+            ? `Delivered to ${res.sent} registered device${res.sent === 1 ? '' : 's'}. Daily Tracker, Deadline & Task alerts are live.`
+            : 'Animated AYUOB OS notifications are active for your Daily Tracker, Project Deadlines & Tasks.',
+          type: 'daily_tracker',
+          link: '/notifications',
+          badgeLabel: res.sent > 0 ? 'Firebase Live ✓' : 'Live Preview',
+        });
+      }
+
       if (res.sent > 0) {
         toast.success('Firebase Push Delivered!', `Sent to ${res.sent} registered device${res.sent === 1 ? '' : 's'}.`);
       } else if (!res.adminConfigured) {
@@ -365,10 +393,19 @@ function NotificationsPageContent() {
           'Import .env.vercel.firebase in Vercel Environment Variables for background pushes when closed.',
         );
       } else {
-        toast.warning('No push sent', res.reason || 'Enable push notifications on this device first.');
+        // If FCM failed (e.g. stale token), also surface the exact error and show a local SW preview
+        if (getNotificationPermissionState() === 'granted') {
+          void showLocalDeviceNotification(
+            'AYUOB OS · Alerts Active!',
+            'Re-enable Push if this device token expired.',
+            '/notifications',
+          );
+        }
+        toast.warning('Push delivery warning', res.reason || 'Try clicking Disable then Enable Firebase Push again.');
       }
       await loadPushStatus();
     } catch (err) {
+      setDelayedTestCountdown(null);
       toast.error('Test push failed', err instanceof Error ? err.message : undefined);
     } finally {
       setTestingPush(false);
@@ -826,21 +863,32 @@ function NotificationsPageContent() {
                       className="btn btn-sm btn-outline-dark rounded-pill flex-grow-1 fw-semibold"
                       style={{ fontSize: '0.76rem' }}
                       disabled={testingPush || pushBusy}
-                      onClick={() => void handleTestPush()}
+                      onClick={() => void handleTestPush(0)}
                     >
                       <i className="bi bi-send-fill me-1" />
-                      {testingPush ? 'Sending…' : 'Send Test'}
+                      {testingPush && delayedTestCountdown === null ? 'Sending…' : 'Send Test'}
                     </button>
                     <button
                       type="button"
-                      className="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold"
-                      style={{ fontSize: '0.76rem' }}
-                      disabled={pushBusy}
-                      onClick={() => void handleDisablePush()}
+                      className="btn btn-sm btn-outline-primary rounded-pill flex-grow-1 fw-semibold"
+                      style={{ fontSize: '0.74rem' }}
+                      disabled={testingPush || pushBusy}
+                      title="Sends a Firebase push in 5 seconds so you can minimize/lock your phone and see the real pop-out"
+                      onClick={() => void handleTestPush(5)}
                     >
-                      Disable
+                      <i className="bi bi-phone-vibrate me-1" />
+                      {delayedTestCountdown !== null ? `Sending in ${delayedTestCountdown}s…` : 'Test in 5s'}
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-link text-secondary text-decoration-none p-0"
+                    style={{ fontSize: '0.72rem' }}
+                    disabled={pushBusy}
+                    onClick={() => void handleDisablePush()}
+                  >
+                    Disable push on this device
+                  </button>
                 </>
               ) : (
                 <button

@@ -10,6 +10,7 @@ export interface PushPayload {
   type?: string;
   tag?: string;
   urgent?: boolean;
+  origin?: string;
 }
 
 export interface PushDispatchResult {
@@ -275,22 +276,32 @@ export async function sendFcmPushToTokens(
 
   const endpoint = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/messages:send`;
   const linkPath = payload.link && payload.link.startsWith('/') ? payload.link : '/notifications';
-  const origin = buildPublicOrigin();
+  const origin = (payload.origin && /^https:\/\//i.test(payload.origin) ? payload.origin.replace(/\/$/, '') : '') || buildPublicOrigin();
   const fullLink = origin ? `${origin}${linkPath}` : linkPath;
-  const fullIcon = origin ? `${origin}/icons/icon-512.png` : '/icons/icon-512.png';
-  const fullBadge = origin ? `${origin}/icons/badge-monochrome.png` : '/icons/badge-monochrome.png';
   const tag = payload.tag || `ayuob-${payload.type || 'alert'}-${Date.now()}`;
 
   let sent = 0;
   let failed = 0;
   const invalidTokens: string[] = [];
+  let lastError: string | undefined;
 
-  // Send in small concurrent batches of 10
+  // Send data-only WebPush messages so our same-origin /sw.js ALWAYS renders the notification
+  // with precached /icons/icon-192.png + /icons/badge-monochrome.png, sound, vibrate & heads-up popout.
   for (let i = 0; i < uniqueTokens.length; i += 10) {
     const batch = uniqueTokens.slice(i, i + 10);
     await Promise.all(
       batch.map(async (token) => {
         try {
+          const webpush: Record<string, unknown> = {
+            headers: {
+              TTL: '86400',
+              Urgency: 'high',
+            },
+          };
+          if (fullLink.startsWith('https://')) {
+            webpush.fcm_options = { link: fullLink };
+          }
+
           const res = await fetch(endpoint, {
             method: 'POST',
             headers: {
@@ -300,10 +311,6 @@ export async function sendFcmPushToTokens(
             body: JSON.stringify({
               message: {
                 token,
-                notification: {
-                  title: payload.title,
-                  body: payload.body,
-                },
                 data: {
                   title: payload.title,
                   body: payload.body,
@@ -311,22 +318,7 @@ export async function sendFcmPushToTokens(
                   type: payload.type || 'system',
                   tag,
                 },
-                webpush: {
-                  headers: {
-                    TTL: '86400',
-                    Urgency: payload.urgent ? 'high' : 'normal',
-                  },
-                  notification: {
-                    title: payload.title,
-                    body: payload.body,
-                    icon: fullIcon,
-                    badge: fullBadge,
-                    tag,
-                  },
-                  fcm_options: {
-                    link: fullLink,
-                  },
-                },
+                webpush,
               },
             }),
           });
@@ -337,11 +329,13 @@ export async function sendFcmPushToTokens(
           }
           failed += 1;
           const errText = await res.text().catch(() => '');
+          if (errText) lastError = errText.slice(0, 240);
           if (isTokenInvalidError(errText)) {
             invalidTokens.push(token);
           }
-        } catch {
+        } catch (err) {
           failed += 1;
+          lastError = err instanceof Error ? err.message : 'Network error sending push';
         }
       }),
     );
@@ -353,5 +347,6 @@ export async function sendFcmPushToTokens(
     sent,
     failed,
     invalidTokens,
+    reason: sent === 0 && lastError ? lastError : undefined,
   };
 }

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'ayuob-os-v4';
+const CACHE_VERSION = 'ayuob-os-v5';
 const PRECACHE_URLS = [
   '/offline.html',
   '/manifest.webmanifest',
@@ -161,18 +161,24 @@ self.addEventListener('push', (event) => {
   const alertType = data.type || 'system';
   const tag = data.tag || notif.tag || `ayuob-${alertType}-${Date.now()}`;
 
+  const iconUrl = new URL('/icons/icon-192.png', self.location.origin).href;
+  const badgeUrl = new URL('/icons/badge-monochrome.png', self.location.origin).href;
+
   event.waitUntil(
     (async () => {
       await self.registration.showNotification(title, {
         body,
-        icon: notif.icon || '/icons/icon-512.png',
-        badge: '/icons/badge-monochrome.png',
+        icon: iconUrl,
+        badge: badgeUrl,
         tag,
         renotify: true,
-        vibrate: [160, 80, 160],
+        silent: false,
+        requireInteraction: false,
+        vibrate: [220, 100, 220],
+        timestamp: Date.now(),
         data: { link, type: alertType },
         actions: [
-          { action: 'open', title: 'Open' },
+          { action: 'open', title: 'Open AYUOB OS' },
           { action: 'dismiss', title: 'Dismiss' },
         ],
       });

@@ -89,7 +89,7 @@ function prefEnabled(prefs: Record<string, unknown>, key: string): boolean {
  */
 export async function syncAndDispatchAlertsForUser(
   userId: string,
-  options: { sendPush?: boolean } = {},
+  options: { sendPush?: boolean; origin?: string } = {},
 ): Promise<SyncAlertsSummary> {
   const sendPush = options.sendPush !== false;
   const db = getAdmin();
@@ -418,6 +418,7 @@ export async function syncAndDispatchAlertsForUser(
         type: alert.categoryKey,
         tag: alert.tag,
         urgent: alert.urgent,
+        origin: options.origin,
       });
       results.push(res);
     }
@@ -431,6 +432,7 @@ export async function syncAndDispatchAlertsForUser(
         type: 'system',
         tag: `ayuob-digest-${todayIso}`,
         urgent: false,
+        origin: options.origin,
       });
       results.push(res);
     }
@@ -467,7 +469,10 @@ export async function syncAndDispatchAlertsForUser(
   };
 }
 
-export async function sendTestPushForUser(userId: string): Promise<{
+export async function sendTestPushForUser(
+  userId: string,
+  options: { origin?: string } = {},
+): Promise<{
   adminConfigured: boolean;
   devices: number;
   sent: number;
@@ -477,12 +482,13 @@ export async function sendTestPushForUser(userId: string): Promise<{
   const deviceRecords = await listPushTokensForUser(userId);
   const tokens = deviceRecords.map((d) => d.token);
   const res = await sendFcmPushToTokens(tokens, {
-    title: 'AYUOB OS · Firebase Alerts Active!',
-    body: 'Daily Tracker, Project Deadlines, Tasks & Calendar push alerts are connected to this device.',
+    title: 'AYUOB OS · Alerts Active!',
+    body: 'Daily Tracker, Project Deadlines, Tasks & Calendar push alerts are live on your device.',
     link: '/notifications',
-    type: 'system',
+    type: 'daily_tracker',
     tag: `ayuob-test-${Date.now()}`,
     urgent: true,
+    origin: options.origin,
   });
 
   if (res.invalidTokens.length > 0) {

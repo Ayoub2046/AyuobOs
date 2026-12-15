@@ -49,6 +49,9 @@ export function showAnimatedNotificationPopup(input: {
   badgeLabel?: string;
   durationMs?: number;
 }): number {
+  const existingDup = items.find((i) => !i.closing && i.title === input.title);
+  if (existingDup) return existingDup.id;
+
   const id = nextId++;
   const durationMs = input.durationMs ?? 6500;
   const next: AnimatedNotifPopup = {

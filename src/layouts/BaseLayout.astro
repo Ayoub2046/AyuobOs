@@ -100,7 +100,16 @@ const runtimePublicConfig = {
           navigator.serviceWorker
             .register('/sw.js', { scope: '/', updateViaCache: 'none' })
             .then((reg) => {
-              // Proactively check for SW updates so older cached SWs upgrade immediately
+              if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              reg.addEventListener('updatefound', () => {
+                const sw = reg.installing;
+                if (!sw) return;
+                sw.addEventListener('statechange', () => {
+                  if (sw.state === 'installed' && navigator.serviceWorker.controller) {
+                    sw.postMessage({ type: 'SKIP_WAITING' });
+                  }
+                });
+              });
               reg.update().catch(() => {});
             })
             .catch(() => {});
