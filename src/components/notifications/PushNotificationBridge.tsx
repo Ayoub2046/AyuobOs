@@ -1,12 +1,21 @@
 import { useEffect } from 'react';
 import { useAuthOptional } from '../../hooks/useAuth';
-import { subscribeForegroundMessages, syncFirebaseTokenSilently } from '../../services/firebaseMessaging';
+import { api } from '../../services/api';
+import {
+  getNotificationPermissionState,
+  subscribeForegroundMessages,
+  syncFirebaseTokenSilently,
+} from '../../services/firebaseMessaging';
 import NotificationPopupStack, { showAnimatedNotificationPopup } from './NotificationPopupStack';
+
+let lastAutoSyncAt = 0;
+const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 
 /**
  * Global Firebase Cloud Messaging bridge mounted inside AppShell:
  * - Keeps the active device's FCM token refreshed when push permission is granted
  * - Displays incoming foreground FCM alerts & SW pushes as animated AYUOB OS logo popups
+ * - Periodically syncs due Daily Tracker, Project Deadline, Task & Calendar alerts (every 15m)
  * - Refreshes navbar & sidebar unread badge counts immediately
  */
 export default function PushNotificationBridge() {
@@ -20,6 +29,26 @@ export default function PushNotificationBridge() {
     let unsubscribeFcm: (() => void) | undefined;
 
     void syncFirebaseTokenSilently();
+
+    const maybeAutoSync = () => {
+      if (!active || document.visibilityState !== 'visible') return;
+      if (getNotificationPermissionState() !== 'granted') return;
+      const now = Date.now();
+      if (now - lastAutoSyncAt < AUTO_SYNC_INTERVAL_MS) return;
+      lastAutoSyncAt = now;
+      void api
+        .post<{ created: number }>('/api/notifications/sync', { send_push: true })
+        .then((res) => {
+          if (res.created > 0) {
+            window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
+          }
+        })
+        .catch(() => undefined);
+    };
+
+    const syncTimer = window.setInterval(maybeAutoSync, 5 * 60 * 1000);
+    const onVisChange = () => maybeAutoSync();
+    document.addEventListener('visibilitychange', onVisChange);
 
     void subscribeForegroundMessages((payload) => {
       if (!active) return;
@@ -57,6 +86,8 @@ export default function PushNotificationBridge() {
 
     return () => {
       active = false;
+      window.clearInterval(syncTimer);
+      document.removeEventListener('visibilitychange', onVisChange);
       unsubscribeFcm?.();
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', onSwMessage);

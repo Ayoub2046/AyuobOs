@@ -406,12 +406,10 @@ export async function syncAndDispatchAlertsForUser(
     const invalidTokens = new Set<string>();
     const sorted = [...freshCandidates].sort((a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)));
 
-    // Send up to 3 individual alerts cleanly, or top 2 + 1 digest if more than 3
+    // Send up to 3 individual alerts cleanly in parallel, or top 2 + 1 digest if more than 3
     const toSend = sorted.length <= 3 ? sorted : sorted.slice(0, 2);
-    const results: PushDispatchResult[] = [];
-
-    for (const alert of toSend) {
-      const res = await sendFcmPushToTokens(tokens, {
+    const pushJobs: Array<Promise<PushDispatchResult>> = toSend.map((alert) =>
+      sendFcmPushToTokens(tokens, {
         title: alert.title,
         body: alert.message,
         link: alert.link,
@@ -419,23 +417,25 @@ export async function syncAndDispatchAlertsForUser(
         tag: alert.tag,
         urgent: alert.urgent,
         origin: options.origin,
-      });
-      results.push(res);
-    }
+      }),
+    );
 
     if (sorted.length > 3) {
       const remaining = sorted.length - 2;
-      const res = await sendFcmPushToTokens(tokens, {
-        title: `AYUOB OS: +${remaining} more alerts`,
-        body: sorted.slice(2, 5).map((a) => a.title).join(' · '),
-        link: '/notifications',
-        type: 'system',
-        tag: `ayuob-digest-${todayIso}`,
-        urgent: false,
-        origin: options.origin,
-      });
-      results.push(res);
+      pushJobs.push(
+        sendFcmPushToTokens(tokens, {
+          title: `AYUOB OS: +${remaining} more alerts`,
+          body: sorted.slice(2, 5).map((a) => a.title).join(' · '),
+          link: '/notifications',
+          type: 'system',
+          tag: `ayuob-digest-${todayIso}`,
+          urgent: false,
+          origin: options.origin,
+        }),
+      );
     }
+
+    const results = await Promise.all(pushJobs);
 
     for (const r of results) {
       totalSent += r.sent;
@@ -477,6 +477,7 @@ export async function sendTestPushForUser(
   devices: number;
   sent: number;
   failed: number;
+  latencyMs?: number;
   reason?: string;
 }> {
   const deviceRecords = await listPushTokensForUser(userId);
@@ -500,6 +501,7 @@ export async function sendTestPushForUser(
     devices: tokens.length,
     sent: res.sent,
     failed: res.failed,
+    latencyMs: res.latencyMs,
     reason: res.reason,
   };
 }

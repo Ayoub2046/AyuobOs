@@ -343,9 +343,9 @@ function NotificationsPageContent() {
   async function handleTestPush(delaySeconds = 0) {
     try {
       setTestingPush(true);
+      // Refresh SW in background without delaying the push request
       if ('serviceWorker' in navigator) {
-        const reg = await navigator.serviceWorker.getRegistration('/');
-        await reg?.update().catch(() => undefined);
+        void navigator.serviceWorker.getRegistration('/').then((reg) => reg?.update()).catch(() => undefined);
       }
 
       if (delaySeconds > 0) {
@@ -359,10 +359,10 @@ function NotificationsPageContent() {
             return prev - 1;
           });
         }, 1000);
-        toast.info('Lock or minimize your phone now!', `A real Firebase push will pop out in ${delaySeconds} seconds.`);
+        toast.info('Lock or minimize your phone now!', `A high-priority Firebase push will arrive in ${delaySeconds} seconds.`);
       }
 
-      const res = await api.post<{ adminConfigured: boolean; devices: number; sent: number; failed: number; reason?: string }>(
+      const res = await api.post<{ adminConfigured: boolean; devices: number; sent: number; failed: number; latencyMs?: number; reason?: string }>(
         '/api/notifications/push/test',
         delaySeconds > 0 ? { delay_seconds: delaySeconds } : {},
       );
@@ -372,7 +372,7 @@ function NotificationsPageContent() {
         showAnimatedNotificationPopup({
           title: 'AYUOB OS · Alerts Active!',
           message: res.sent > 0
-            ? `Delivered to ${res.sent} registered device${res.sent === 1 ? '' : 's'}. Daily Tracker, Deadline & Task alerts are live.`
+            ? `Delivered to ${res.sent} registered device${res.sent === 1 ? '' : 's'}${res.latencyMs ? ` in ${res.latencyMs}ms` : ''}.`
             : 'Animated AYUOB OS notifications are active for your Daily Tracker, Project Deadlines & Tasks.',
           type: 'daily_tracker',
           link: '/notifications',
@@ -381,7 +381,8 @@ function NotificationsPageContent() {
       }
 
       if (res.sent > 0) {
-        toast.success('Firebase Push Delivered!', `Sent to ${res.sent} registered device${res.sent === 1 ? '' : 's'}.`);
+        const speed = res.latencyMs ? ` in ${res.latencyMs}ms` : '';
+        toast.success('Firebase Push Sent!', `Dispatched to ${res.sent} device${res.sent === 1 ? '' : 's'}${speed}.`);
       } else if (!res.adminConfigured) {
         const showedLocal = await showLocalDeviceNotification(
           'AYUOB OS · Device Alerts Ready',

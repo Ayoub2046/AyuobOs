@@ -19,6 +19,7 @@ export interface PushDispatchResult {
   sent: number;
   failed: number;
   invalidTokens: string[];
+  latencyMs?: number;
   reason?: string;
 }
 
@@ -280,65 +281,76 @@ export async function sendFcmPushToTokens(
   const fullLink = origin ? `${origin}${linkPath}` : linkPath;
   const tag = payload.tag || `ayuob-${payload.type || 'alert'}-${Date.now()}`;
 
+  const startedAt = Date.now();
   let sent = 0;
   let failed = 0;
   const invalidTokens: string[] = [];
   let lastError: string | undefined;
 
-  // Send data-only WebPush messages so our same-origin /sw.js ALWAYS renders the notification
-  // with precached /icons/icon-192.png + /icons/badge-monochrome.png, sound, vibrate & heads-up popout.
-  for (let i = 0; i < uniqueTokens.length; i += 10) {
-    const batch = uniqueTokens.slice(i, i + 10);
-    await Promise.all(
-      batch.map(async (token) => {
-        try {
-          const webpush: Record<string, unknown> = {
-            headers: {
-              TTL: '86400',
-              Urgency: 'high',
-            },
-          };
-          if (fullLink.startsWith('https://')) {
-            webpush.fcm_options = { link: fullLink };
-          }
+  // Send high-priority data-only multi-platform FCM pushes concurrently so Android Doze,
+  // Samsung One UI, iOS PWA, and Desktop Chrome wake up and deliver immediately (< 1s).
+  const webpush: Record<string, unknown> = {
+    headers: {
+      TTL: '86400',
+      Urgency: 'high',
+    },
+  };
+  if (fullLink.startsWith('https://')) {
+    webpush.fcm_options = { link: fullLink };
+  }
 
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
+  const sendOne = async (token: string) => {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({
+          message: {
+            token,
+            data: {
+              title: payload.title,
+              body: payload.body,
+              link: linkPath,
+              type: payload.type || 'system',
+              tag,
+              sentAt: String(Date.now()),
             },
-            body: JSON.stringify({
-              message: {
-                token,
-                data: {
-                  title: payload.title,
-                  body: payload.body,
-                  link: linkPath,
-                  type: payload.type || 'system',
-                  tag,
-                },
-                webpush,
+            android: {
+              priority: 'HIGH',
+              ttl: '86400s',
+            },
+            apns: {
+              headers: {
+                'apns-priority': '10',
               },
-            }),
-          });
+            },
+            webpush,
+          },
+        }),
+      });
 
-          if (res.ok) {
-            sent += 1;
-            return;
-          }
-          failed += 1;
-          const errText = await res.text().catch(() => '');
-          if (errText) lastError = errText.slice(0, 240);
-          if (isTokenInvalidError(errText)) {
-            invalidTokens.push(token);
-          }
-        } catch (err) {
-          failed += 1;
-          lastError = err instanceof Error ? err.message : 'Network error sending push';
-        }
-      }),
-    );
+      if (res.ok) {
+        sent += 1;
+        return;
+      }
+      failed += 1;
+      const errText = await res.text().catch(() => '');
+      if (errText) lastError = errText.slice(0, 240);
+      if (isTokenInvalidError(errText)) {
+        invalidTokens.push(token);
+      }
+    } catch (err) {
+      failed += 1;
+      lastError = err instanceof Error ? err.message : 'Network error sending push';
+    }
+  };
+
+  for (let i = 0; i < uniqueTokens.length; i += 25) {
+    await Promise.all(uniqueTokens.slice(i, i + 25).map(sendOne));
   }
 
   return {
@@ -347,6 +359,7 @@ export async function sendFcmPushToTokens(
     sent,
     failed,
     invalidTokens,
+    latencyMs: Date.now() - startedAt,
     reason: sent === 0 && lastError ? lastError : undefined,
   };
 }
