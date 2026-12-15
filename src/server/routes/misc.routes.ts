@@ -16,6 +16,10 @@ export const notificationsRouter = Router();
 notificationsRouter.get('/unread-count', asyncHandler(notificationsController.unreadCount));
 notificationsRouter.post('/read-all', asyncHandler(notificationsController.readAll));
 notificationsRouter.post('/sync', asyncHandler(notificationsController.sync));
+notificationsRouter.get('/push/status', asyncHandler(notificationsController.pushStatus));
+notificationsRouter.post('/push/register', asyncHandler(notificationsController.registerPush));
+notificationsRouter.delete('/push/register', asyncHandler(notificationsController.unregisterPush));
+notificationsRouter.post('/push/test', asyncHandler(notificationsController.testPush));
 notificationsRouter.use(crudRoutes(notificationsController));
 notificationsRouter.patch('/:id/read', asyncHandler(notificationsController.update));
 

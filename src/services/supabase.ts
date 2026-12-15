@@ -1,9 +1,20 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+interface FirebasePublicConfig {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
+  vapidKey?: string;
+}
+
 interface PublicRuntimeConfig {
   supabaseUrl?: string;
   supabaseAnonKey?: string;
   apiUrl?: string;
+  firebase?: FirebasePublicConfig;
 }
 
 declare global {

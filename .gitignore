@@ -12,3 +12,6 @@ coverage/
 
 .vercel
 .env*
+
+*serviceAccount*.json
+*firebase-adminsdk*.json

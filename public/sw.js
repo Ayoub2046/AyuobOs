@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'ayuob-os-v1';
+const CACHE_VERSION = 'ayuob-os-v2';
 const PRECACHE_URLS = [
   '/offline.html',
   '/manifest.webmanifest',
@@ -10,18 +10,84 @@ const PRECACHE_URLS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_VERSION)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then((cache) => Promise.allSettled(PRECACHE_URLS.map((u) => cache.add(u))))
       .then(() => self.skipWaiting()),
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k)));
+      if (self.registration.navigationPreload) {
+        try {
+          await self.registration.navigationPreload.enable();
+        } catch {
+          // Non-fatal on browsers without navigationPreload
+        }
+      }
+      await self.clients.claim();
+    })(),
   );
 });
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+async function fetchNavigationWithRetry(event) {
+  const { request } = event;
+  try {
+    const preload = await event.preloadResponse;
+    if (preload) return preload;
+    return await fetch(request);
+  } catch {
+    // Transient socket reset, cold start, or redirect blip: retry cleanly once before assuming offline
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    try {
+      return await fetch(request.url, {
+        method: 'GET',
+        credentials: 'same-origin',
+        redirect: 'follow',
+        cache: 'no-store',
+      });
+    } catch {
+      // Confirm whether server is genuinely unreachable
+      try {
+        const probe = await fetch('/health', { cache: 'no-store' });
+        if (probe && probe.ok) {
+          return await fetch(request.url, {
+            method: 'GET',
+            credentials: 'same-origin',
+            redirect: 'follow',
+            cache: 'no-store',
+          });
+        }
+      } catch {
+        // Truly offline / unreachable
+      }
+
+      const cached = await caches.match('/offline.html');
+      if (cached) {
+        const body = await cached.text();
+        return new Response(body, {
+          status: 503,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+          },
+        });
+      }
+      return new Response('Offline', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' },
+      });
+    }
+  }
+}
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -29,22 +95,17 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept cross-origin requests (e.g. Supabase Auth/Storage) or API endpoints
+  // Never intercept cross-origin requests (Supabase, Firebase, CDNs) or backend API endpoints
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname === '/health') return;
 
-  // Navigation requests: network-first so auth and fresh SSR always win, offline fallback if disconnected
+  // Navigation requests: resilient network-first with retry & health probe before showing offline page
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request).catch(async () => {
-        const cached = await caches.match('/offline.html');
-        return cached || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
-      }),
-    );
+    event.respondWith(fetchNavigationWithRetry(event));
     return;
   }
 
-  // Immutable static assets: stale-while-revalidate
+  // Immutable static assets: stale-while-revalidate (always returns a valid Response)
   if (
     url.pathname.startsWith('/_astro/') ||
     url.pathname.startsWith('/icons/') ||
@@ -53,18 +114,102 @@ self.addEventListener('fetch', (event) => {
     url.pathname === '/favicon.svg'
   ) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
+      (async () => {
+        const cached = await caches.match(request);
+        const networkPromise = fetch(request)
           .then((response) => {
-            if (response && response.status === 200) {
+            if (response && response.ok && response.type === 'basic') {
               const copy = response.clone();
               void caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
             }
             return response;
           })
-          .catch(() => cached);
-        return cached || networkFetch;
-      }),
+          .catch(() => null);
+
+        if (cached) {
+          event.waitUntil(networkPromise);
+          return cached;
+        }
+        const fresh = await networkPromise;
+        if (fresh) return fresh;
+        return new Response('', { status: 504, statusText: 'Gateway Timeout' });
+      })(),
     );
   }
+});
+
+// Firebase Cloud Messaging & Web Push background notification handler
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = {
+      notification: {
+        title: 'AYUOB OS',
+        body: event.data ? event.data.text() : 'You have a new reminder.',
+      },
+    };
+  }
+
+  const notif = payload.notification || {};
+  const data = payload.data || {};
+  const title = notif.title || data.title || 'AYUOB OS';
+  const body = notif.body || data.body || 'Open AYUOB OS to check your update.';
+  const link = data.link || (payload.fcmOptions && payload.fcmOptions.link) || '/notifications';
+  const alertType = data.type || 'system';
+  const tag = data.tag || notif.tag || `ayuob-${alertType}-${Date.now()}`;
+
+  event.waitUntil(
+    (async () => {
+      await self.registration.showNotification(title, {
+        body,
+        icon: notif.icon || '/icons/icon-192.png',
+        badge: '/icons/icon-192.png',
+        tag,
+        renotify: true,
+        vibrate: [160, 80, 160],
+        data: { link, type: alertType },
+        actions: [
+          { action: 'open', title: 'Open' },
+          { action: 'dismiss', title: 'Dismiss' },
+        ],
+      });
+
+      const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of windowClients) {
+        client.postMessage({ type: 'AYUOB_PUSH_RECEIVED', title, body, link, alertType });
+      }
+    })(),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  if (event.action === 'dismiss') return;
+
+  const rawLink = (event.notification.data && event.notification.data.link) || '/notifications';
+  const targetUrl = new URL(rawLink, self.location.origin).href;
+
+  event.waitUntil(
+    (async () => {
+      const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of windowClients) {
+        if (new URL(client.url).origin === self.location.origin) {
+          if ('focus' in client) await client.focus();
+          if ('navigate' in client) {
+            try {
+              await client.navigate(targetUrl);
+            } catch {
+              // Ignore if client cannot navigate
+            }
+          }
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(targetUrl);
+      }
+    })(),
+  );
 });

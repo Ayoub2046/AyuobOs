@@ -8,6 +8,7 @@ import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 import { apiRouter } from './routes/index.js';
 import { loginConfigController } from './controllers/loginConfigController.js';
 import { calendarSyncController } from './controllers/calendarSyncController.js';
+import { notificationsController } from './controllers/notificationsController.js';
 import { asyncHandler } from './middleware/errorHandler.js';
 import { AppError } from './utils/response.js';
 
@@ -87,6 +88,10 @@ export function createApp() {
 
   // Public token-authenticated iCalendar (.ics) feed for iPhone, Android, Google Calendar & Outlook
   app.get('/api/public/calendar-feed/:token', apiRateLimit, asyncHandler(calendarSyncController.publicFeed));
+
+  // Scheduled Cron endpoint for automatic background Firebase push reminders (Vercel Cron / CRON_SECRET)
+  app.get('/api/cron/notifications', apiRateLimit, asyncHandler(notificationsController.cronDispatch));
+  app.post('/api/cron/notifications', apiRateLimit, asyncHandler(notificationsController.cronDispatch));
 
   app.use('/api', apiRateLimit, apiRouter);
   app.use(notFoundHandler);

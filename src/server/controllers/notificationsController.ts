@@ -1,11 +1,30 @@
 import type { Request, Response } from 'express';
+import { z } from 'zod';
 import { genericCrud } from './generic.js';
 import { getAdmin } from '../services/supabase.js';
 import { ok, AppError } from '../utils/response.js';
 import { parse } from '../utils/validate.js';
 import { notificationCreate, notificationUpdate } from '../validators/schemas.js';
+import { getFirebaseAdminStatus } from '../services/firebaseAdmin.js';
+import {
+  listPushTokensForUser,
+  listUsersWithPushTokens,
+  registerPushToken,
+  removePushToken,
+  removePushTokenById,
+} from '../services/pushTokenStore.js';
+import { sendTestPushForUser, syncAndDispatchAlertsForUser } from '../services/pushAlertEngine.js';
+import { env } from '../config/env.js';
 
-type Row = { id: string; title?: string; name?: string; due_date?: string | null; deadline?: string | null; target_date?: string | null; completed?: boolean; status?: string; project_id?: string | null };
+const pushRegisterSchema = z.object({
+  token: z.string().trim().min(20, 'Invalid Firebase device token').max(1024),
+  device_label: z.string().trim().max(120).optional(),
+});
+
+const pushUnregisterSchema = z.object({
+  token: z.string().trim().min(10).max(1024).optional(),
+  id: z.string().uuid().optional(),
+});
 
 const base = genericCrud({
   table: 'notifications', entity: 'notification',
@@ -36,40 +55,130 @@ export const notificationsController = {
     ok(res, { updated: true });
   },
 
-  /** Generates reminders strictly from real database records; de-duplicated by link. */
+  /**
+   * Generates reminders strictly from real database records (Daily Tracker,
+   * Project Deadlines, Overdue/Due Tasks, Calendar Events, Milestones, Goals)
+   * and dispatches Firebase Cloud Messaging pushes to all registered devices.
+   */
   async sync(req: Request, res: Response) {
-    const db = getAdmin();
-    const today = new Date();
-    const iso = (d: Date) => d.toISOString().slice(0, 10);
-    const plus = (days: number) => { const d = new Date(today); d.setDate(d.getDate() + days); return iso(d); };
-
-    const { data: existing, error: existingError } = await db.from('notifications').select('link').eq('user_id', req.userId);
-    if (existingError) throw new AppError(existingError.message, 500, 'DATABASE_ERROR');
-    const links = new Set((existing ?? []).map((n: { link: string | null }) => n.link).filter(Boolean));
-
-    const candidates: { type: string; title: string; message: string; link: string }[] = [];
-
-    const [overdueTasks, soonTasks, deadlines, milestones, goals] = await Promise.all([
-      db.from('tasks').select('id,title,due_date').eq('user_id', req.userId).lt('due_date', iso(today)).in('status', ['To Do', 'In Progress', 'Review']),
-      db.from('tasks').select('id,title,due_date').eq('user_id', req.userId).gte('due_date', iso(today)).lte('due_date', plus(3)).in('status', ['To Do', 'In Progress', 'Review']),
-      db.from('projects').select('id,name,deadline').eq('user_id', req.userId).gte('deadline', iso(today)).lte('deadline', plus(7)),
-      db.from('project_milestones').select('id,title,due_date').eq('user_id', req.userId).eq('completed', false).gte('due_date', iso(today)).lte('due_date', plus(7)),
-      db.from('goals').select('id,title,target_date').eq('user_id', req.userId).neq('status', 'Completed').gte('target_date', iso(today)).lte('target_date', plus(7)),
-    ]);
-
-    for (const row of (overdueTasks.data ?? []) as Row[]) candidates.push({ type: 'overdue', title: `Overdue task: ${row.title}`, message: `Was due ${row.due_date}`, link: `/tasks/${row.id}` });
-    for (const row of (soonTasks.data ?? []) as Row[]) candidates.push({ type: 'task_reminder', title: `Task due soon: ${row.title}`, message: `Due ${row.due_date}`, link: `/tasks/${row.id}` });
-    for (const row of (deadlines.data ?? []) as Row[]) candidates.push({ type: 'upcoming_deadline', title: `Project deadline: ${row.name ?? row.title ?? 'Project'}`, message: `Due ${row.deadline}`, link: `/projects/${row.id}` });
-    for (const row of (milestones.data ?? []) as Row[]) candidates.push({ type: 'project_milestone', title: `Milestone upcoming: ${row.title}`, message: `Due ${row.due_date}`, link: `/projects` });
-    for (const row of (goals.data ?? []) as Row[]) candidates.push({ type: 'goal_reminder', title: `Goal target approaching: ${row.title}`, message: `Target ${row.target_date}`, link: '/goals' });
-
-    const toInsert = candidates.filter((c) => !links.has(c.link)).map((c) => ({ ...c, user_id: req.userId, message: c.message, read: false }));
-    let created = 0;
-    if (toInsert.length) {
-      const { error, data } = await db.from('notifications').insert(toInsert).select('id');
-      if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
-      created = data?.length ?? 0;
+    try {
+      const sendPush = req.body?.send_push !== false;
+      const summary = await syncAndDispatchAlertsForUser(req.userId, { sendPush });
+      ok(res, summary);
+    } catch (err) {
+      throw new AppError(err instanceof Error ? err.message : 'Failed to sync reminders', 500, 'DATABASE_ERROR');
     }
-    ok(res, { created });
+  },
+
+  /** Returns Firebase push configuration & this user's registered devices. */
+  async pushStatus(req: Request, res: Response) {
+    const [devices, adminStatus] = await Promise.all([
+      listPushTokensForUser(req.userId),
+      Promise.resolve(getFirebaseAdminStatus()),
+    ]);
+    ok(res, {
+      webConfigured: true,
+      projectId: adminStatus.projectId,
+      adminConfigured: adminStatus.configured,
+      adminReason: adminStatus.reason ?? null,
+      deviceCount: devices.length,
+      devices: devices.map((d) => ({
+        id: d.id,
+        device_label: d.device_label,
+        token_preview: `${d.token.slice(0, 10)}…${d.token.slice(-6)}`,
+        created_at: d.created_at,
+        last_seen_at: d.last_seen_at,
+      })),
+    });
+  },
+
+  /** Registers or refreshes an FCM device token for the signed-in user. */
+  async registerPush(req: Request, res: Response) {
+    const values = parse(pushRegisterSchema, req.body);
+    const ua = String(req.headers['user-agent'] ?? '').slice(0, 300) || null;
+    const saved = await registerPushToken(
+      req.userId,
+      values.token,
+      values.device_label || 'Web Device',
+      ua,
+    );
+    ok(res, {
+      id: saved.id,
+      device_label: saved.device_label,
+      registered: true,
+      last_seen_at: saved.last_seen_at,
+    }, undefined, 201);
+  },
+
+  /** Removes a registered FCM device token (by token or device id). */
+  async unregisterPush(req: Request, res: Response) {
+    const values = parse(pushUnregisterSchema, req.body ?? {});
+    if (values.id) {
+      await removePushTokenById(req.userId, values.id);
+    } else if (values.token) {
+      await removePushToken(req.userId, values.token);
+    } else {
+      throw new AppError('Provide token or id to unregister', 400, 'VALIDATION_ERROR');
+    }
+    ok(res, { removed: true });
+  },
+
+  /** Sends an immediate test push notification to the signed-in user's registered devices. */
+  async testPush(req: Request, res: Response) {
+    const result = await sendTestPushForUser(req.userId);
+    ok(res, result);
+  },
+
+  /**
+   * Scheduled Cron endpoint (called by Vercel Cron or external cron scheduler).
+   * Scans every user who has registered FCM devices and dispatches due reminders.
+   */
+  async cronDispatch(req: Request, res: Response) {
+    const configuredSecret = env.CRON_SECRET?.trim();
+    const authHeader = String(req.headers.authorization ?? '');
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const headerSecret = String(req.headers['x-cron-secret'] ?? '').trim();
+    const querySecret = String(req.query.secret ?? '').trim();
+    const isVercelCron = String(req.headers['user-agent'] ?? '').toLowerCase().includes('vercel-cron');
+
+    if (configuredSecret) {
+      const provided = bearer || headerSecret || querySecret;
+      if (provided !== configuredSecret) {
+        throw new AppError('Unauthorized cron request', 401, 'UNAUTHORIZED');
+      }
+    } else if (env.NODE_ENV === 'production' && !isVercelCron) {
+      throw new AppError('CRON_SECRET is required for manual cron calls in production', 401, 'UNAUTHORIZED');
+    }
+
+    const userIds = await listUsersWithPushTokens();
+    const results: Array<{ userId: string; created: number; sent: number; failed: number; error?: string }> = [];
+
+    for (const userId of userIds) {
+      try {
+        const summary = await syncAndDispatchAlertsForUser(userId, { sendPush: true });
+        results.push({
+          userId,
+          created: summary.created,
+          sent: summary.push.sent,
+          failed: summary.push.failed,
+        });
+      } catch (err) {
+        results.push({
+          userId,
+          created: 0,
+          sent: 0,
+          failed: 0,
+          error: err instanceof Error ? err.message : 'Sync failed',
+        });
+      }
+    }
+
+    ok(res, {
+      usersProcessed: userIds.length,
+      totalCreated: results.reduce((s, r) => s + r.created, 0),
+      totalPushesSent: results.reduce((s, r) => s + r.sent, 0),
+      adminConfigured: getFirebaseAdminStatus().configured,
+      ranAt: new Date().toISOString(),
+    });
   },
 };

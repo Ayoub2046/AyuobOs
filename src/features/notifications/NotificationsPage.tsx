@@ -1,9 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { useApiList } from '../../hooks/useApi';
+import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
 import { bulkDeleteItems } from '../../services/bulkDelete';
+import {
+  disableFirebasePush,
+  enableFirebasePush,
+  getNotificationPermissionState,
+  showLocalDeviceNotification,
+  type PushStatusResponse,
+  type SyncPushResponse,
+} from '../../services/firebaseMessaging';
 import type { AppNotification } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
@@ -11,12 +20,39 @@ import ErrorBanner from '../../components/ui/ErrorBanner';
 import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import { useToast } from '../../components/ui/Toast';
 
-type CategoryTab = 'all' | 'general' | 'tasks' | 'projects' | 'system' | 'others';
+type CategoryTab = 'all' | 'tracker' | 'tasks' | 'projects' | 'general' | 'system' | 'others';
 type DateWindow = 'all' | 'today' | '7d' | '30d';
 
 const PAGE_SIZE = 8;
 
+const ALERT_PREF_OPTIONS: Array<{ key: string; label: string; icon: string }> = [
+  { key: 'daily_tracker', label: 'Daily Tracker Habits', icon: 'bi-calendar2-check-fill' },
+  { key: 'upcoming_deadline', label: 'Project Deadlines', icon: 'bi-hourglass-split' },
+  { key: 'overdue', label: 'Overdue Tasks', icon: 'bi-exclamation-circle-fill' },
+  { key: 'task_reminder', label: 'Upcoming Tasks', icon: 'bi-check2-square' },
+  { key: 'calendar_event', label: 'Calendar Events', icon: 'bi-alarm-fill' },
+  { key: 'goal_reminder', label: 'Goal Targets', icon: 'bi-trophy-fill' },
+];
+
 const notifVisual: Record<string, { icon: string; bg: string; color: string; stripe: string }> = {
+  daily_tracker: {
+    icon: 'bi-calendar2-check-fill',
+    bg: 'rgba(13, 148, 136, 0.14)',
+    color: '#0d9488',
+    stripe: '#14b8a6',
+  },
+  calendar_event: {
+    icon: 'bi-alarm-fill',
+    bg: 'rgba(79, 70, 229, 0.14)',
+    color: '#4f46e5',
+    stripe: '#6366f1',
+  },
+  project_deadline: {
+    icon: 'bi-hourglass-split',
+    bg: 'rgba(234, 88, 12, 0.14)',
+    color: '#ea580c',
+    stripe: '#f97316',
+  },
   task_reminder: {
     icon: 'bi-check-circle-fill',
     bg: 'rgba(37, 99, 235, 0.14)',
@@ -55,16 +91,24 @@ const notifVisual: Record<string, { icon: string; bg: string; color: string; str
   },
 };
 
+function visualFor(n: AppNotification) {
+  if (n.link?.startsWith('/tracker')) return notifVisual.daily_tracker;
+  if (n.link?.startsWith('/calendar')) return notifVisual.calendar_event;
+  if (n.type === 'upcoming_deadline' && n.link?.startsWith('/projects')) return notifVisual.project_deadline;
+  return notifVisual[n.type] ?? notifVisual.system;
+}
+
 function categoryOf(n: AppNotification): Exclude<CategoryTab, 'all'> {
+  if (n.link?.startsWith('/tracker')) return 'tracker';
   if (n.type === 'task_reminder' || n.type === 'overdue') return 'tasks';
-  if (n.type === 'project_milestone') return 'projects';
+  if (n.type === 'project_milestone' || (n.type === 'upcoming_deadline' && n.link?.startsWith('/projects'))) return 'projects';
   if (n.type === 'system') return 'system';
   if (n.type === 'upcoming_deadline') return 'general';
   return 'others';
 }
 
 function isImportant(n: AppNotification): boolean {
-  return n.type === 'overdue' || n.type === 'upcoming_deadline' || n.type === 'project_milestone';
+  return n.type === 'overdue' || n.type === 'upcoming_deadline' || n.type === 'project_milestone' || Boolean(n.link?.startsWith('/tracker'));
 }
 
 function timeAgo(iso: string): string {
@@ -87,13 +131,17 @@ export default function NotificationsPage() {
 }
 
 function NotificationsPageContent() {
+  const { settings, updateSettings } = useAuth();
   const [tab, setTab] = useState<CategoryTab>('all');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [importantOnly, setImportantOnly] = useState(false);
   const [dateWindow, setDateWindow] = useState<DateWindow>('all');
   const [page, setPage] = useState(1);
   const [syncing, setSyncing] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
   const [pushState, setPushState] = useState<'default' | 'granted' | 'denied' | 'unsupported'>('default');
+  const [pushStatus, setPushStatus] = useState<PushStatusResponse | null>(null);
 
   const allNotifications = useApiList<AppNotification>('/api/notifications', {
     page_size: 200,
@@ -102,13 +150,19 @@ function NotificationsPageContent() {
   });
   const toast = useToast();
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      setPushState('unsupported');
-      return;
+  const loadPushStatus = useCallback(async () => {
+    try {
+      const status = await api.get<PushStatusResponse>('/api/notifications/push/status');
+      setPushStatus(status);
+    } catch {
+      // Non-fatal
     }
-    setPushState(window.Notification.permission);
   }, []);
+
+  useEffect(() => {
+    setPushState(getNotificationPermissionState());
+    void loadPushStatus();
+  }, [loadPushStatus]);
 
   // Reset pagination whenever filters change
   useEffect(() => {
@@ -122,6 +176,7 @@ function NotificationsPageContent() {
     const readRate = total > 0 ? Math.round(((total - unread) / total) * 100) : 100;
     const byTab: Record<CategoryTab, number> = {
       all: total,
+      tracker: 0,
       general: 0,
       tasks: 0,
       projects: 0,
@@ -214,10 +269,20 @@ function NotificationsPageContent() {
   async function sync() {
     try {
       setSyncing(true);
-      const result = await api.post<{ created: number }>('/api/notifications/sync', {});
-      toast.success('Reminders synced', `${result.created} new alert(s) found`);
+      const result = await api.post<SyncPushResponse>('/api/notifications/sync', { send_push: true });
+      const pushSummary = result.push?.sent
+        ? ` · ${result.push.sent} Firebase push${result.push.sent === 1 ? '' : 'es'} sent`
+        : '';
+      toast.success('Reminders synced', `${result.created} new alert${result.created === 1 ? '' : 's'} found${pushSummary}`);
+
+      // If browser notifications are allowed and server Admin SDK isn't configured yet, deliver top alert locally
+      if (result.created > 0 && !result.push?.sent && getNotificationPermissionState() === 'granted' && result.alerts?.[0]) {
+        const top = result.alerts[0];
+        void showLocalDeviceNotification(top.title, top.message, top.link);
+      }
+
       window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
-      await allNotifications.reload();
+      await Promise.all([allNotifications.reload(), loadPushStatus()]);
     } catch (err) {
       toast.error('Could not sync reminders', err instanceof Error ? err.message : undefined);
     } finally {
@@ -226,35 +291,92 @@ function NotificationsPageContent() {
   }
 
   async function handleEnablePush() {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      await sync();
-      return;
-    }
-    if (window.Notification.permission === 'granted') {
-      await sync();
-      return;
-    }
     try {
-      const perm = await window.Notification.requestPermission();
-      setPushState(perm);
-      if (perm === 'granted') {
-        toast.success('Notifications enabled', 'Real-time browser alerts are now active.');
-        await sync();
-      } else if (perm === 'denied') {
-        toast.warning('Browser alerts blocked', 'Allow notifications in your browser site settings.');
-      }
-    } catch {
+      setPushBusy(true);
+      const { deviceLabel } = await enableFirebasePush();
+      setPushState(getNotificationPermissionState());
+      toast.success('Firebase Push Connected!', `Registered ${deviceLabel} for Daily Tracker, Deadline & Task alerts.`);
+      await loadPushStatus();
       await sync();
+    } catch (err) {
+      setPushState(getNotificationPermissionState());
+      const msg = err instanceof Error ? err.message : 'Could not enable Firebase push notifications';
+      toast.error('Push setup issue', msg);
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleDisablePush() {
+    try {
+      setPushBusy(true);
+      await disableFirebasePush();
+      toast.info('Push disabled on this device');
+      await loadPushStatus();
+    } catch (err) {
+      toast.error('Could not disable push', err instanceof Error ? err.message : undefined);
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleRemoveDevice(id: string) {
+    try {
+      await api.del('/api/notifications/push/register', { id });
+      toast.success('Device removed');
+      await loadPushStatus();
+    } catch (err) {
+      toast.error('Could not remove device', err instanceof Error ? err.message : undefined);
+    }
+  }
+
+  async function handleTestPush() {
+    try {
+      setTestingPush(true);
+      const res = await api.post<{ adminConfigured: boolean; devices: number; sent: number; failed: number; reason?: string }>('/api/notifications/push/test', {});
+      if (res.sent > 0) {
+        toast.success('Firebase Push Delivered!', `Sent to ${res.sent} registered device${res.sent === 1 ? '' : 's'}.`);
+      } else if (!res.adminConfigured) {
+        const showedLocal = await showLocalDeviceNotification(
+          'AYUOB OS · Device Alerts Ready',
+          'Browser push token is saved! Add FIREBASE_SERVICE_ACCOUNT_JSON in Vercel to receive pushes while the app is closed.',
+          '/notifications',
+        );
+        toast.info(
+          showedLocal ? 'Local test alert shown' : 'Firebase Web Token Saved',
+          'Add FIREBASE_SERVICE_ACCOUNT_JSON in Vercel Environment Variables to send background pushes when the browser is closed.',
+        );
+      } else {
+        toast.warning('No push sent', res.reason || 'Enable push notifications on this device first.');
+      }
+      await loadPushStatus();
+    } catch (err) {
+      toast.error('Test push failed', err instanceof Error ? err.message : undefined);
+    } finally {
+      setTestingPush(false);
+    }
+  }
+
+  async function toggleAlertPref(key: string, enabled: boolean) {
+    try {
+      const current = settings?.notification_preferences ?? {};
+      await updateSettings({
+        notification_preferences: { ...current, [key]: enabled },
+      });
+      toast.success(enabled ? 'Alert enabled' : 'Alert muted');
+    } catch (err) {
+      toast.error('Could not save preference', err instanceof Error ? err.message : undefined);
     }
   }
 
   const tabs: { key: CategoryTab; label: string; icon: string }[] = [
     { key: 'all', label: 'All', icon: 'bi-grid-fill' },
-    { key: 'general', label: 'General', icon: 'bi-info-circle-fill' },
+    { key: 'tracker', label: 'Daily Tracker', icon: 'bi-calendar2-check-fill' },
     { key: 'tasks', label: 'Tasks', icon: 'bi-check-circle-fill' },
     { key: 'projects', label: 'Projects', icon: 'bi-folder-fill' },
+    { key: 'general', label: 'Calendar', icon: 'bi-calendar-event-fill' },
     { key: 'system', label: 'System', icon: 'bi-gear-fill' },
-    { key: 'others', label: 'Others', icon: 'bi-three-dots' },
+    { key: 'others', label: 'Goals', icon: 'bi-trophy-fill' },
   ];
 
   const pageNumbers = useMemo(() => {
@@ -385,7 +507,7 @@ function NotificationsPageContent() {
               />
               <div className="d-flex flex-column gap-2">
                 {pageItems.map((n) => {
-                  const vis = notifVisual[n.type] ?? notifVisual.system;
+                  const vis = visualFor(n);
                   const isChecked = selection.isSelected(n.id);
                   return (
                     <div
@@ -626,28 +748,159 @@ function NotificationsPageContent() {
             </div>
           </div>
 
-          {/* Mint-Lime Enable Push Notifications Promo Card */}
+          {/* Firebase Cloud Messaging Push Notifications Card */}
           <div className="notif-cta-card text-center">
+            <div className="d-flex justify-content-center flex-wrap gap-1 mb-2">
+              <span
+                className="badge rounded-pill fw-semibold px-2 py-1"
+                style={{ background: 'rgba(12, 36, 68, 0.1)', color: '#0c2444', fontSize: '0.68rem' }}
+              >
+                <i className="bi bi-fire text-warning me-1" />
+                Firebase · {pushStatus?.projectId || 'ayuob-os'}
+              </span>
+              <span
+                className="badge rounded-pill fw-semibold px-2 py-1"
+                style={pushStatus?.adminConfigured
+                  ? { background: '#dcfce7', color: '#166534', fontSize: '0.68rem' }
+                  : { background: '#fef3c7', color: '#92400e', fontSize: '0.68rem' }}
+              >
+                {pushStatus?.adminConfigured ? 'Background Push Live ✓' : 'Device Ready'}
+              </span>
+            </div>
+
             <div className="notif-cta-bell" aria-hidden="true">
               <i className="bi bi-bell-fill" />
               <span className="notif-cta-dot" />
             </div>
+
             <h3 className="fw-bold mb-1" style={{ fontSize: '1.02rem', color: '#0c2444' }}>
-              Never Miss Important Updates!
+              Firebase Push Alerts
             </h3>
-            <p className="mb-3" style={{ fontSize: '0.8rem', color: '#334155' }}>
-              {pushState === 'granted'
-                ? 'Real-time browser alerts are enabled. Sync anytime to scan for new reminders.'
-                : 'Enable push notifications for real-time alerts.'}
+            <p className="mb-3" style={{ fontSize: '0.78rem', color: '#334155' }}>
+              {pushState === 'granted' && (pushStatus?.deviceCount ?? 0) > 0
+                ? `${pushStatus?.deviceCount} registered device${pushStatus?.deviceCount === 1 ? '' : 's'} receiving Daily Tracker, Project Deadline, Task & Calendar alerts.`
+                : 'Get real-time Firebase alerts on your phone & PC for Daily Tracker habits, project deadlines, overdue tasks, and calendar events.'}
             </p>
-            <button
-              type="button"
-              className="notif-cta-btn"
-              disabled={syncing}
-              onClick={() => void handleEnablePush()}
-            >
-              <span>{pushState === 'granted' ? 'Notifications Enabled ✓' : 'Enable Notifications →'}</span>
-            </button>
+
+            <div className="d-flex flex-column gap-2">
+              {pushState === 'granted' && (pushStatus?.deviceCount ?? 0) > 0 ? (
+                <>
+                  <button
+                    type="button"
+                    className="notif-cta-btn w-100"
+                    disabled={syncing || pushBusy}
+                    onClick={() => void sync()}
+                  >
+                    <i className={`bi bi-arrow-repeat me-1 ${syncing ? 'spin' : ''}`} />
+                    <span>{syncing ? 'Scanning & Pushing…' : 'Sync & Push Alerts Now'}</span>
+                  </button>
+                  <div className="d-flex gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-dark rounded-pill flex-grow-1 fw-semibold"
+                      style={{ fontSize: '0.76rem' }}
+                      disabled={testingPush || pushBusy}
+                      onClick={() => void handleTestPush()}
+                    >
+                      <i className="bi bi-send-fill me-1" />
+                      {testingPush ? 'Sending…' : 'Send Test'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-semibold"
+                      style={{ fontSize: '0.76rem' }}
+                      disabled={pushBusy}
+                      onClick={() => void handleDisablePush()}
+                    >
+                      Disable
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="notif-cta-btn w-100"
+                  disabled={pushBusy || syncing}
+                  onClick={() => void handleEnablePush()}
+                >
+                  <span>{pushBusy ? 'Connecting Firebase…' : 'Enable Firebase Push →'}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Registered Devices List */}
+            {pushStatus && pushStatus.devices.length > 0 && (
+              <div className="mt-3 pt-2 text-start" style={{ borderTop: '1px solid rgba(12, 36, 68, 0.14)' }}>
+                <div className="fw-semibold mb-1" style={{ fontSize: '0.72rem', color: '#0c2444' }}>
+                  Connected Devices ({pushStatus.devices.length})
+                </div>
+                <div className="d-flex flex-column gap-1">
+                  {pushStatus.devices.map((dev) => (
+                    <div
+                      key={dev.id}
+                      className="d-flex align-items-center justify-content-between gap-2 rounded-3 px-2 py-1"
+                      style={{ background: 'rgba(255,255,255,0.68)', fontSize: '0.72rem', color: '#0f172a' }}
+                    >
+                      <span className="text-truncate">
+                        <i className="bi bi-phone-fill text-success me-1" />
+                        {dev.device_label}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-link btn-sm p-0 text-danger"
+                        title="Remove device"
+                        aria-label={`Remove ${dev.device_label}`}
+                        onClick={() => void handleRemoveDevice(dev.id)}
+                      >
+                        <i className="bi bi-x-lg" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {pushStatus && !pushStatus.adminConfigured && (
+              <div
+                className="mt-3 p-2 rounded-3 text-start"
+                style={{ background: 'rgba(255, 251, 235, 0.92)', border: '1px solid #fcd34d', fontSize: '0.7rem', color: '#78350f' }}
+              >
+                <strong>Enable background pushes when closed:</strong> Add <code>FIREBASE_SERVICE_ACCOUNT_JSON</code> from Firebase Console → Project Settings → Service Accounts into your Vercel Environment Variables.
+              </div>
+            )}
+          </div>
+
+          {/* Alert Triggers Card */}
+          <div className="dash-card p-3">
+            <div className="d-flex align-items-center gap-2 mb-2">
+              <i className="bi bi-sliders text-primary" />
+              <h3 className="h6 fw-bold mb-0">Alert Triggers</h3>
+            </div>
+            <p className="text-muted-ayuob mb-2" style={{ fontSize: '0.74rem' }}>
+              Choose which reminders trigger in-app &amp; Firebase push alerts.
+            </p>
+            <div className="d-flex flex-column gap-2">
+              {ALERT_PREF_OPTIONS.map((opt) => {
+                const enabled = settings?.notification_preferences?.[opt.key] !== false;
+                return (
+                  <label key={opt.key} className="notif-filter-row" htmlFor={`alert-pref-${opt.key}`}>
+                    <span className="d-inline-flex align-items-center gap-2">
+                      <i className={`bi ${opt.icon} text-primary`} />
+                      <span>{opt.label}</span>
+                    </span>
+                    <span className="form-check form-switch m-0">
+                      <input
+                        id={`alert-pref-${opt.key}`}
+                        className="form-check-input notif-switch"
+                        type="checkbox"
+                        checked={enabled}
+                        onChange={(e) => void toggleAlertPref(opt.key, e.target.checked)}
+                      />
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>

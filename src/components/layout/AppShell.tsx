@@ -3,6 +3,7 @@ import Sidebar from './Sidebar';
 import Navbar from './Navbar';
 import MobileBottomNav from './MobileBottomNav';
 import PwaInstallBanner from '../pwa/PwaInstallBanner';
+import PushNotificationBridge from '../notifications/PushNotificationBridge';
 import { ToastProvider } from '../ui/Toast';
 import { useAuthOptional } from '../../hooks/useAuth';
 
@@ -77,6 +78,7 @@ export default function AppShell({ title, subtitle, breadcrumbs, actions, hideHe
         </div>
         <MobileBottomNav onOpenMenu={() => setMobileOpen(true)} />
         <PwaInstallBanner />
+        <PushNotificationBridge />
       </div>
     </ToastProvider>
   );

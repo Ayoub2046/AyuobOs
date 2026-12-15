@@ -30,6 +30,43 @@ const runtimePublicConfig = {
     process.env.PUBLIC_API_URL ||
     ''
   ).trim(),
+  firebase: {
+    apiKey: (
+      import.meta.env.PUBLIC_FIREBASE_API_KEY ||
+      process.env.PUBLIC_FIREBASE_API_KEY ||
+      'AIzaSyDvkmv_z9lbdQCt9I3p3fVVKdAjw4RsGV0'
+    ).trim(),
+    authDomain: (
+      import.meta.env.PUBLIC_FIREBASE_AUTH_DOMAIN ||
+      process.env.PUBLIC_FIREBASE_AUTH_DOMAIN ||
+      'ayuob-os.firebaseapp.com'
+    ).trim(),
+    projectId: (
+      import.meta.env.PUBLIC_FIREBASE_PROJECT_ID ||
+      process.env.PUBLIC_FIREBASE_PROJECT_ID ||
+      'ayuob-os'
+    ).trim(),
+    storageBucket: (
+      import.meta.env.PUBLIC_FIREBASE_STORAGE_BUCKET ||
+      process.env.PUBLIC_FIREBASE_STORAGE_BUCKET ||
+      'ayuob-os.firebasestorage.app'
+    ).trim(),
+    messagingSenderId: (
+      import.meta.env.PUBLIC_FIREBASE_MESSAGING_SENDER_ID ||
+      process.env.PUBLIC_FIREBASE_MESSAGING_SENDER_ID ||
+      '462763051781'
+    ).trim(),
+    appId: (
+      import.meta.env.PUBLIC_FIREBASE_APP_ID ||
+      process.env.PUBLIC_FIREBASE_APP_ID ||
+      '1:462763051781:web:55d4e7441101e5bdb6056c'
+    ).trim(),
+    vapidKey: (
+      import.meta.env.PUBLIC_FIREBASE_VAPID_KEY ||
+      process.env.PUBLIC_FIREBASE_VAPID_KEY ||
+      'BOK7IKPOoWF6zMwpL8DlCoD2hR9TGeneDnDhhlFGdmVHERbrwR4pGFzV8oSnMA1mLQREfiqxLmtE-qWte0j2GU4'
+    ).trim(),
+  },
 };
 ---
 
@@ -60,7 +97,13 @@ const runtimePublicConfig = {
       });
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+          navigator.serviceWorker
+            .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+            .then((reg) => {
+              // Proactively check for SW updates so older cached SWs upgrade immediately
+              reg.update().catch(() => {});
+            })
+            .catch(() => {});
         });
       }
     </script>

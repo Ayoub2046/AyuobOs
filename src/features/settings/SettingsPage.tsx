@@ -29,9 +29,27 @@ const timezones = [
 ];
 
 const defaultNotifPrefs: Record<string, boolean> = {
-  email_notifications: true,
-  task_reminders: true,
-  weekly_summary: true,
+  daily_tracker: true,
+  upcoming_deadline: true,
+  overdue: true,
+  task_reminder: true,
+  calendar_event: true,
+  project_milestone: true,
+  goal_reminder: true,
+};
+
+const notifPrefLabels: Record<string, string> = {
+  daily_tracker: 'Daily Tracker Habits',
+  upcoming_deadline: 'Project Deadlines',
+  overdue: 'Overdue Tasks',
+  task_reminder: 'Upcoming Tasks',
+  task_reminders: 'Task Reminders',
+  calendar_event: 'Calendar Events',
+  project_milestone: 'Project Milestones',
+  goal_reminder: 'Goal Targets',
+  system: 'System Alerts',
+  email_notifications: 'Email Notifications',
+  weekly_summary: 'Weekly Summary',
 };
 
 export default function SettingsPage() {
@@ -74,7 +92,7 @@ function SettingsPageContent() {
     if (settings.data.timezone) setTimezone(settings.data.timezone);
     if (settings.data.daily_goal_minutes) setDailyGoal(settings.data.daily_goal_minutes);
     if (settings.data.notification_preferences && Object.keys(settings.data.notification_preferences).length > 0) {
-      setPrefs(settings.data.notification_preferences);
+      setPrefs({ ...defaultNotifPrefs, ...settings.data.notification_preferences });
     }
     const ui = settings.data.ui_preferences;
     if (ui?.accent_color) setAccent(ui.accent_color);
@@ -666,10 +684,13 @@ function SettingsPageContent() {
                     <div>
                       <h3 className="dash-card-title">
                         <i className="bi bi-bell-fill text-primary" />
-                        Notifications
+                        Firebase Push &amp; Alerts
                       </h3>
-                      <div className="text-muted-ayuob small">Choose how you want to be notified.</div>
+                      <div className="text-muted-ayuob small">Choose which reminders push to your devices.</div>
                     </div>
+                    <a href="/notifications" className="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold" style={{ fontSize: '0.72rem' }}>
+                      Devices &amp; Test →
+                    </a>
                   </div>
                   <div className="d-flex align-items-center gap-3 mt-3">
                     <span
@@ -679,26 +700,29 @@ function SettingsPageContent() {
                       <i className="bi bi-bell-fill" />
                     </span>
                     <div className="flex-grow-1 d-flex flex-column gap-2">
-                      {Object.entries(prefs).map(([key, value]) => (
-                        <div className="d-flex align-items-center justify-content-between gap-2" key={key}>
-                          <label className="small fw-semibold text-capitalize mb-0" htmlFor={`pref-${key}`}>
-                            {key.replace(/_/g, ' ')}
-                          </label>
-                          <div className="form-check form-switch m-0">
-                            <input
-                              className="form-check-input"
-                              type="checkbox"
-                              id={`pref-${key}`}
-                              checked={Boolean(value)}
-                              onChange={(e) => {
-                                const next = { ...prefs, [key]: e.target.checked };
-                                setPrefs(next);
-                                void update({ notification_preferences: next });
-                              }}
-                            />
+                      {Object.keys(defaultNotifPrefs).map((key) => {
+                        const value = prefs[key] !== false;
+                        return (
+                          <div className="d-flex align-items-center justify-content-between gap-2" key={key}>
+                            <label className="small fw-semibold mb-0" htmlFor={`pref-${key}`}>
+                              {notifPrefLabels[key] || key.replace(/_/g, ' ')}
+                            </label>
+                            <div className="form-check form-switch m-0">
+                              <input
+                                className="form-check-input"
+                                type="checkbox"
+                                id={`pref-${key}`}
+                                checked={value}
+                                onChange={(e) => {
+                                  const next = { ...prefs, [key]: e.target.checked };
+                                  setPrefs(next);
+                                  void update({ notification_preferences: next });
+                                }}
+                              />
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

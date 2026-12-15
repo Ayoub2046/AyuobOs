@@ -175,7 +175,7 @@ export const profileController = {
     const { data, error, count } = await getAdmin()
       .from('activity_logs').select('*', { count: 'exact' })
       .eq('user_id', req.userId)
-      .not('action', 'in', '(recycle_bin,ayuob_tracker_item,ayuob_tracker_log,ayuob_university_item,ayuob_university_meta,ayuob_calendar_sync)')
+      .not('action', 'in', '(recycle_bin,ayuob_tracker_item,ayuob_tracker_log,ayuob_university_item,ayuob_university_meta,ayuob_calendar_sync,ayuob_fcm_token)')
       .order('created_at', { ascending: false })
       .range(from, from + query.pageSize - 1);
     if (error) throw new AppError(error.message, 500, 'DATABASE_ERROR');
