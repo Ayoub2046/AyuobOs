@@ -60,8 +60,8 @@ function CodeStudioPageContent() {
               </span>
             </div>
             <div className="small text-muted-ayuob">
-              <i className="bi bi-google text-info me-1" />
-              Connect Google Drive or open your local VS Code folder · Zero Supabase storage used
+              <i className="bi bi-layout-split text-success me-1" />
+              Side-by-side Video Course + Code Editor · Google Drive &amp; VS Code · 0 MB Supabase storage
             </div>
           </div>
 

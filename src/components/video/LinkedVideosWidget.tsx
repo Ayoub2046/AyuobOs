@@ -16,6 +16,8 @@ import {
   type VideoSection,
 } from '../../services/videoHub';
 import { api } from '../../services/api';
+import { useAuth } from '../../hooks/useAuth';
+import { resolveLearningTrack } from '../../features/learning/learningTracks';
 import { useToast } from '../ui/Toast';
 import VideoConnectorPanel from './VideoConnectorPanel';
 
@@ -41,6 +43,8 @@ export default function LinkedVideosWidget({
   compact = false,
 }: Props) {
   const toast = useToast();
+  const { profile, settings } = useAuth();
+  const isTechUser = resolveLearningTrack(profile, settings) === 'tech';
   const [videos, setVideos] = useState<UniversityVideoItem[]>([]);
   const [allVideos, setAllVideos] = useState<UniversityVideoItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -337,6 +341,16 @@ export default function LinkedVideosWidget({
         </div>
 
         <div className="d-flex flex-wrap align-items-center gap-2">
+          {activeVideo && isTechUser && (
+            <a
+              href={`/learning/code?video=${activeVideo.id}`}
+              className="proj-action-pill text-decoration-none"
+              title="Practice this video course side-by-side in Code Studio"
+            >
+              <i className="bi bi-layout-split text-primary" />
+              <span>Code Side-by-Side</span>
+            </a>
+          )}
           {activeVideo && (
             <a
               href={`/university?tab=video&video=${activeVideo.id}`}

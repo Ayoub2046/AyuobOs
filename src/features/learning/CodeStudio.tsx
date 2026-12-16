@@ -31,6 +31,17 @@ import {
   type WorkspaceFile,
 } from '../../services/codeWorkspace';
 import type { CodeDriveBookmark, Course, Project } from '../../types';
+import {
+  buildYouTubeEmbedUrl,
+  extractYouTubeId,
+  fetchUserVideos,
+  parseTimestampToSeconds,
+  syncVideoNoteApi,
+  trackVideoProgressApi,
+  youtubeThumbUrl,
+  type UniversityVideoItem,
+  type VideoSection,
+} from '../../services/videoHub';
 import Modal from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
 
@@ -38,9 +49,13 @@ type StorageMode = 'sandbox' | 'local' | 'gdrive';
 type OutputTab = 'console' | 'preview';
 type EditorTheme = 'dark' | 'midnight' | 'light';
 type ConnectTab = 'drive' | 'vscode' | 'bookmark';
+type VideoLayoutMode = 'left' | 'right' | 'top';
+type VideoSubTab = 'chapters' | 'notes' | 'library';
 
 interface CodeStudioProps {
   fullPage?: boolean;
+  initialVideoId?: string | null;
+  initialYouTubeUrl?: string | null;
   onSessionLogged?: () => void;
 }
 
@@ -48,7 +63,12 @@ function nowTime(): string {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeStudioProps) {
+export default function CodeStudio({
+  fullPage = false,
+  initialVideoId = null,
+  initialYouTubeUrl = null,
+  onSessionLogged,
+}: CodeStudioProps) {
   const { settings, updateSettings } = useAuth();
   const toast = useToast();
 
@@ -94,6 +114,7 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
   // UI & Runner state
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [outputTab, setOutputTab] = useState<OutputTab>('console');
+  const [outputOpen, setOutputOpen] = useState(true);
   const [editorTheme, setEditorTheme] = useState<EditorTheme>('dark');
   const [fontSize, setFontSize] = useState(14);
   const [wordWrap, setWordWrap] = useState(false);
@@ -101,11 +122,42 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
   const [saving, setSaving] = useState(false);
   const [previewKey, setPreviewKey] = useState(1);
   const [previewDoc, setPreviewDoc] = useState('');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Multi-Window Side-by-Side Video Course state
+  const [videoSplitOpen, setVideoSplitOpen] = useState(Boolean(initialVideoId || initialYouTubeUrl));
+  const [videoLayout, setVideoLayout] = useState<VideoLayoutMode>('left');
+  const [videoPaneRatio, setVideoPaneRatio] = useState(44);
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+  const [videoLibrary, setVideoLibrary] = useState<UniversityVideoItem[]>([]);
+  const [videosLoading, setVideosLoading] = useState(false);
+  const [selectedVideoId, setSelectedVideoId] = useState<string | null>(initialVideoId || null);
+  const [adHocYouTubeUrl, setAdHocYouTubeUrl] = useState(initialYouTubeUrl || '');
+  const [adHocYouTubeId, setAdHocYouTubeId] = useState<string | null>(() => extractYouTubeId(initialYouTubeUrl));
+  const [adHocTitle, setAdHocTitle] = useState('');
+  const [urlBarOpen, setUrlBarOpen] = useState(false);
+  const [videoCompanionOpen, setVideoCompanionOpen] = useState(true);
+  const [videoSubTab, setVideoSubTab] = useState<VideoSubTab>('chapters');
+  const [videoSearch, setVideoSearch] = useState('');
+  const [seekState, setSeekState] = useState<{ seconds: number | null; autoplay: boolean; tick: number }>({
+    seconds: null,
+    autoplay: false,
+    tick: 0,
+  });
+  const [videoNotesDraft, setVideoNotesDraft] = useState('');
+  const [videoNotesDirty, setVideoNotesDirty] = useState(false);
+  const [savingVideoNotes, setSavingVideoNotes] = useState(false);
+  const [savingVideoTrack, setSavingVideoTrack] = useState(false);
+  const [trackedVideoToday, setTrackedVideoToday] = useState<Record<string, boolean>>({});
+  const [savingNewVideo, setSavingNewVideo] = useState(false);
+  const [newChapterTime, setNewChapterTime] = useState('');
+  const [newChapterTitle, setNewChapterTitle] = useState('');
+
   const [consoleLogs, setConsoleLogs] = useState<ConsoleEntry[]>([
     {
       id: 'init',
       level: 'system',
-      text: 'AYUOB OS Code Studio ready · 0 MB Supabase storage used. Press Ctrl+Enter to Run or connect Google Drive / VS Code.',
+      text: 'AYUOB OS Code Studio ready · 0 MB Supabase storage used. Click Video Split to watch a course side-by-side, or press Ctrl+Enter to Run.',
       time: nowTime(),
     },
   ]);
@@ -130,10 +182,338 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
   const [bmProjectId, setBmProjectId] = useState('');
   const [bmSaving, setBmSaving] = useState(false);
 
-  // Synchronized scroll refs
+  // Refs (shell fullscreen, multi-window drag splitter, editor scroll sync)
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const multiWindowRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const highlightRef = useRef<HTMLPreElement | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
+
+  // Load saved YouTube course videos from Supabase Video Studio + honor ?video= / ?yt= query params
+  const loadVideoLibrary = useCallback(async () => {
+    try {
+      setVideosLoading(true);
+      const list = await fetchUserVideos();
+      setVideoLibrary(list);
+      return list;
+    } catch {
+      return [];
+    } finally {
+      setVideosLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const queryVideoId = initialVideoId || params?.get('video') || null;
+    const queryYt = initialYouTubeUrl || params?.get('yt') || null;
+
+    if (queryYt) {
+      const parsedId = extractYouTubeId(queryYt);
+      if (parsedId) {
+        setAdHocYouTubeUrl(queryYt);
+        setAdHocYouTubeId(parsedId);
+        setSelectedVideoId(null);
+        setVideoSplitOpen(true);
+        if (typeof window !== 'undefined' && window.innerWidth < 1380) setSidebarOpen(false);
+      }
+    }
+
+    void loadVideoLibrary().then((list) => {
+      if (!mounted) return;
+      if (queryVideoId) {
+        const found = list.find((v) => v.id === queryVideoId);
+        if (found) {
+          setSelectedVideoId(found.id);
+          setAdHocYouTubeId(null);
+          setVideoSplitOpen(true);
+          if (typeof window !== 'undefined' && window.innerWidth < 1380) setSidebarOpen(false);
+        }
+      }
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [initialVideoId, initialYouTubeUrl, loadVideoLibrary]);
+
+  // Sync browser Fullscreen API state
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement && document.fullscreenElement === shellRef.current));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const activeVideo = useMemo(
+    () => (selectedVideoId ? videoLibrary.find((v) => v.id === selectedVideoId) ?? null : null),
+    [selectedVideoId, videoLibrary],
+  );
+  const activePlayerYtId = activeVideo?.youtube_id || adHocYouTubeId;
+  const activeVideoSections: VideoSection[] = activeVideo?.video_sections ?? [];
+  const activeVideoDoneSections = activeVideoSections.filter((s) => s.completed).length;
+
+  const filteredVideoLibrary = useMemo(() => {
+    const q = videoSearch.trim().toLowerCase();
+    if (!q) return videoLibrary;
+    return videoLibrary.filter(
+      (v) =>
+        v.title.toLowerCase().includes(q) ||
+        (v.course_name || '').toLowerCase().includes(q) ||
+        (v.linked_entity_title || '').toLowerCase().includes(q),
+    );
+  }, [videoLibrary, videoSearch]);
+
+  useEffect(() => {
+    setSeekState({ seconds: null, autoplay: false, tick: 0 });
+    setVideoNotesDraft(activeVideo?.study_notes ?? '');
+    setVideoNotesDirty(false);
+  }, [activeVideo?.id, adHocYouTubeId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function handleToggleVideoSplit() {
+    setVideoSplitOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        if (!activeVideo && !adHocYouTubeId) {
+          if (videoLibrary.length > 0) {
+            setSelectedVideoId(videoLibrary[0].id);
+          } else {
+            setUrlBarOpen(true);
+          }
+        }
+        if (typeof window !== 'undefined' && window.innerWidth < 1380) {
+          setSidebarOpen(false);
+        }
+      }
+      return next;
+    });
+  }
+
+  function handleToggleFullscreen() {
+    const el = shellRef.current;
+    if (!el || typeof document === 'undefined') return;
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else if (typeof el.requestFullscreen === 'function') {
+      void el.requestFullscreen().catch(() => {
+        toast.info('Fullscreen unavailable', 'Use the full-page Code Studio view for maximum workspace.');
+      });
+    }
+  }
+
+  function handleSplitDragStart(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const container = multiWindowRef.current;
+    if (!container) return;
+    setIsDraggingSplit(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      let pct = videoPaneRatio;
+      if (videoLayout === 'left') {
+        pct = ((ev.clientX - rect.left) / rect.width) * 100;
+      } else if (videoLayout === 'right') {
+        pct = ((rect.right - ev.clientX) / rect.width) * 100;
+      } else {
+        pct = ((ev.clientY - rect.top) / rect.height) * 100;
+      }
+      const clamped = Math.round(Math.max(26, Math.min(64, pct)) * 10) / 10;
+      setVideoPaneRatio(clamped);
+    };
+
+    const onUp = () => {
+      setIsDraggingSplit(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+
+  function handleWatchPastedUrl(e: React.FormEvent) {
+    e.preventDefault();
+    const ytId = extractYouTubeId(adHocYouTubeUrl);
+    if (!ytId) {
+      toast.error('Invalid YouTube link', 'Paste a YouTube watch URL, youtu.be link, or 11-character video ID.');
+      return;
+    }
+    // Check if this video is already in their library so chapters/notes load automatically!
+    const existing = videoLibrary.find((v) => v.youtube_id === ytId);
+    if (existing) {
+      setSelectedVideoId(existing.id);
+      setAdHocYouTubeId(null);
+      setUrlBarOpen(false);
+      setSeekState({ seconds: null, autoplay: true, tick: Date.now() });
+      toast.success('Loaded from your Video Library', existing.title);
+      return;
+    }
+    setSelectedVideoId(null);
+    setAdHocYouTubeId(ytId);
+    setUrlBarOpen(false);
+    setSeekState({ seconds: null, autoplay: true, tick: Date.now() });
+    appendLog('system', 'Loaded YouTube course video side-by-side. Happy coding!');
+  }
+
+  async function handleSaveAdHocVideoToLibrary() {
+    const ytId = adHocYouTubeId || extractYouTubeId(adHocYouTubeUrl);
+    if (!ytId) {
+      toast.error('Paste a YouTube video link first');
+      return;
+    }
+    const cleanTitle = adHocTitle.trim() || `${workspaceName} — Video Lesson`;
+    const selectedCourse = courses.items.find((c) => c.id === linkedCourseId);
+    try {
+      setSavingNewVideo(true);
+      const created = await api.post<UniversityVideoItem>('/api/university', {
+        item_type: 'video',
+        title: cleanTitle,
+        course_name: selectedCourse?.title || workspaceName || 'Coding Course',
+        youtube_url: `https://www.youtube.com/watch?v=${ytId}`,
+        status: 'Watching',
+        auto_track_daily: true,
+        video_sections: [],
+        tags: ['code-studio'],
+      });
+      setVideoLibrary((prev) => [created, ...prev]);
+      setSelectedVideoId(created.id);
+      setAdHocYouTubeId(null);
+      setAdHocTitle('');
+      setUrlBarOpen(false);
+      setVideoSubTab('chapters');
+      toast.success('Saved to Video Studio!', 'You can now track chapters & sync notes directly to Supabase.');
+    } catch (err) {
+      toast.error('Could not save video', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingNewVideo(false);
+    }
+  }
+
+  function jumpToVideoTimestamp(ts?: string | null) {
+    const secs = parseTimestampToSeconds(ts);
+    if (secs === null) return;
+    setSeekState((prev) => ({ seconds: secs, autoplay: true, tick: prev.tick + 1 }));
+  }
+
+  async function handleToggleVideoSection(sectionId: string) {
+    if (!activeVideo) return;
+    const nowIso = new Date().toISOString();
+    const nextSections = activeVideoSections.map((sec) =>
+      sec.id === sectionId
+        ? { ...sec, completed: !sec.completed, completed_at: !sec.completed ? nowIso : null }
+        : sec,
+    );
+    try {
+      setSavingVideoTrack(true);
+      const res = await trackVideoProgressApi(activeVideo.id, {
+        video_sections: nextSections,
+        log_today: true,
+      });
+      setVideoLibrary((prev) => prev.map((v) => (v.id === activeVideo.id ? res.item : v)));
+      if (res.tracker_checked_today) {
+        setTrackedVideoToday((prev) => ({ ...prev, [activeVideo.id]: true }));
+      }
+      if (res.synced_entity_progress !== null) {
+        toast.success('Chapter synced!', `Progress updated to ${res.synced_entity_progress}%`);
+      }
+    } catch (err) {
+      toast.error('Could not update chapter', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingVideoTrack(false);
+    }
+  }
+
+  async function handleAddVideoChapter(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeVideo) return;
+    const title = newChapterTitle.trim();
+    if (!title) return;
+    const nextSection: VideoSection = {
+      id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      timestamp: newChapterTime.trim() || null,
+      completed: false,
+      completed_at: null,
+    };
+    try {
+      setSavingVideoTrack(true);
+      const res = await trackVideoProgressApi(activeVideo.id, {
+        video_sections: [...activeVideoSections, nextSection],
+      });
+      setVideoLibrary((prev) => prev.map((v) => (v.id === activeVideo.id ? res.item : v)));
+      setNewChapterTitle('');
+      setNewChapterTime('');
+      toast.success('Chapter added', title);
+    } catch (err) {
+      toast.error('Could not add chapter', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingVideoTrack(false);
+    }
+  }
+
+  async function handleLogVideoWatchToday() {
+    if (!activeVideo) return;
+    try {
+      setSavingVideoTrack(true);
+      const res = await trackVideoProgressApi(activeVideo.id, { log_today: true, auto_track_daily: true });
+      setVideoLibrary((prev) => prev.map((v) => (v.id === activeVideo.id ? res.item : v)));
+      setTrackedVideoToday((prev) => ({ ...prev, [activeVideo.id]: true }));
+      toast.success('Watch logged to Daily Tracker!', activeVideo.title);
+    } catch (err) {
+      toast.error('Could not log watch', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingVideoTrack(false);
+    }
+  }
+
+  async function handleToggleVideoWatched() {
+    if (!activeVideo) return;
+    const nextWatched = !activeVideo.watched;
+    try {
+      setSavingVideoTrack(true);
+      const res = await trackVideoProgressApi(activeVideo.id, {
+        watched: nextWatched,
+        log_today: nextWatched,
+      });
+      setVideoLibrary((prev) => prev.map((v) => (v.id === activeVideo.id ? res.item : v)));
+      toast.success(nextWatched ? 'Lesson marked 100% watched!' : 'Lesson reopened', activeVideo.title);
+    } catch (err) {
+      toast.error('Could not update status', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingVideoTrack(false);
+    }
+  }
+
+  async function handleSyncVideoNotes() {
+    if (!activeVideo) return;
+    try {
+      setSavingVideoNotes(true);
+      const res = await syncVideoNoteApi(activeVideo.id, videoNotesDraft, 'Learning');
+      setVideoLibrary((prev) => prev.map((v) => (v.id === activeVideo.id ? res.item : v)));
+      setVideoNotesDirty(false);
+      toast.success('Notes synced to /notes!', 'Saved directly in Supabase.');
+    } catch (err) {
+      toast.error('Could not sync video notes', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingVideoNotes(false);
+    }
+  }
+
+  function handleInsertCodeIntoNotes() {
+    if (!activeFile) return;
+    const langTag = activeLang === 'plaintext' ? '' : activeLang;
+    const snippet = activeFile.content.trim().slice(0, 1200);
+    const block = `\n\n### ${activeFile.path}\n\`\`\`${langTag}\n${snippet}\n\`\`\`\n`;
+    setVideoNotesDraft((prev) => (prev ? `${prev}${block}` : block.trimStart()));
+    setVideoNotesDirty(true);
+    setVideoSubTab('notes');
+    toast.info('Inserted current code into Video Notes');
+  }
 
   const activeFile = useMemo(
     () => files.find((f) => f.path === activePath) ?? files[0] ?? null,
@@ -316,6 +696,7 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
 
   const handleRun = useCallback(async () => {
     if (!activeFile) return;
+    setOutputOpen(true);
     const lang = detectLanguage(activeFile.path);
 
     if (lang === 'html' || lang === 'css') {
@@ -598,14 +979,21 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
       const course = courses.items.find((c) => c.id === linkedCourseId);
       const title = course
         ? `Code Practice: ${course.title}`
-        : `Code Studio: ${workspaceName}`;
+        : activeVideo
+          ? `Code Practice: ${activeVideo.title}`
+          : `Code Studio: ${workspaceName}`;
       await api.post('/api/learning/sessions', {
         title,
         course_id: linkedCourseId || null,
         session_date: new Date().toISOString().slice(0, 10),
         duration_minutes: Math.max(5, Math.min(480, Number(sessionMinutes) || 30)),
-        notes: sessionNotes.trim() || `Practiced ${activeFile?.path || 'code'} in AYUOB OS Code Studio (${storageMode}).`,
-        resource_url: activeDriveProject?.webViewLink || null,
+        notes:
+          sessionNotes.trim() ||
+          `Practiced ${activeFile?.path || 'code'} in AYUOB OS Code Studio${activeVideo ? ` alongside "${activeVideo.title}"` : ''} (${storageMode}).`,
+        resource_url:
+          activeDriveProject?.webViewLink ||
+          activeVideo?.youtube_url ||
+          (adHocYouTubeId ? `https://www.youtube.com/watch?v=${adHocYouTubeId}` : null),
       });
       setSessionModalOpen(false);
       setSessionNotes('');
@@ -683,13 +1071,16 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
   }
 
   return (
-    <div className={`code-studio-shell ${fullPage ? 'is-fullpage' : ''} theme-${editorTheme}`}>
+    <div
+      ref={shellRef}
+      className={`code-studio-shell ${fullPage ? 'is-fullpage' : ''} ${videoSplitOpen ? 'has-video-split' : ''} ${isFullscreen ? 'is-native-fullscreen' : ''} theme-${editorTheme}`}
+    >
       {/* Top IDE Command Bar */}
       <div className="code-studio-topbar">
         <div className="d-flex align-items-center gap-2 min-w-0 flex-wrap">
           <button
             type="button"
-            className="code-tool-btn"
+            className={`code-tool-btn ${sidebarOpen ? 'is-active-toggle' : ''}`}
             onClick={() => setSidebarOpen((v) => !v)}
             title={sidebarOpen ? 'Hide Explorer' : 'Show Explorer'}
           >
@@ -706,21 +1097,21 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
                     : 'bi-code-square'
               }`}
             />
-            <span className="text-truncate" style={{ maxWidth: 165 }}>{workspaceName}</span>
+            <span className="text-truncate" style={{ maxWidth: 155 }}>{workspaceName}</span>
             <span className="code-mode-tag">
               {storageMode === 'gdrive' ? 'Google Drive' : storageMode === 'local' ? 'VS Code Disk' : 'Sandbox'}
             </span>
           </span>
 
-          <span className="code-zero-storage-pill d-none d-xl-inline-flex" title="Code files live on your Google Drive or local disk — 0 MB used in Supabase">
+          <span className="code-zero-storage-pill d-none d-xxl-inline-flex" title="Code files live on your Google Drive or local disk — 0 MB used in Supabase">
             <i className="bi bi-cloud-check-fill" />
-            <span>0 MB Supabase Storage</span>
+            <span>0 MB Supabase</span>
           </span>
         </div>
 
         <div className="d-flex align-items-center gap-1 gap-sm-2 flex-wrap">
           <select
-            className="code-select d-none d-md-inline-block"
+            className="code-select d-none d-xl-inline-block"
             aria-label="Link coding course"
             value={linkedCourseId}
             onChange={(e) => setLinkedCourseId(e.target.value)}
@@ -731,6 +1122,16 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
               <option key={c.id} value={c.id}>{c.title}</option>
             ))}
           </select>
+
+          <button
+            type="button"
+            className={`code-video-split-btn ${videoSplitOpen ? 'is-active' : ''}`}
+            onClick={handleToggleVideoSplit}
+            title={videoSplitOpen ? 'Close side-by-side Video Course window' : 'Open side-by-side YouTube Video Course window'}
+          >
+            <i className="bi bi-youtube" />
+            <span>{videoSplitOpen ? 'Video Split On' : 'Video Split'}</span>
+          </button>
 
           <button
             type="button"
@@ -774,7 +1175,7 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
             title="Connect Google Drive Cloud & VS Code projects"
           >
             <i className="bi bi-google text-info" />
-            <span className="d-none d-lg-inline">{driveToken ? 'Drive Synced ✓' : 'Google Drive'}</span>
+            <span className="d-none d-xl-inline">{driveToken ? 'Drive Synced ✓' : 'Google Drive'}</span>
           </button>
 
           <button
@@ -784,7 +1185,7 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
             title="Open workspace in VS Code desktop app"
           >
             <i className="bi bi-braces-asterisk text-primary" />
-            <span className="d-none d-xl-inline">VS Code</span>
+            <span className="d-none d-xxl-inline">VS Code</span>
           </button>
 
           <button
@@ -794,23 +1195,498 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
             title="Log this coding practice as a Learning Session"
           >
             <i className="bi bi-journal-check text-success" />
-            <span className="d-none d-xl-inline">Log Practice</span>
+            <span className="d-none d-xxl-inline">Log Practice</span>
+          </button>
+
+          <button
+            type="button"
+            className="code-tool-btn"
+            onClick={handleToggleFullscreen}
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Multi-Window Studio'}
+          >
+            <i className={`bi ${isFullscreen ? 'bi-fullscreen-exit' : 'bi-fullscreen'}`} />
           </button>
 
           {!fullPage && (
             <a
-              href="/learning/code"
+              href={activeVideo ? `/learning/code?video=${activeVideo.id}` : adHocYouTubeId ? `/learning/code?yt=${adHocYouTubeId}` : '/learning/code'}
               className="code-tool-btn text-decoration-none"
-              title="Open full-screen Code Studio"
+              title="Open dedicated full-page Code Studio"
             >
-              <i className="bi bi-arrows-fullscreen" />
+              <i className="bi bi-box-arrow-up-right" />
             </a>
           )}
         </div>
       </div>
 
-      {/* Main 3-Pane IDE Body */}
-      <div className="code-studio-body">
+      {/* Multi-Window Workspace Container (Video Window + Resizable Divider + IDE Window) */}
+      <div
+        ref={multiWindowRef}
+        className={`code-studio-multiwindow layout-${videoLayout} ${videoSplitOpen ? 'is-split' : ''} ${isDraggingSplit ? 'is-dragging' : ''}`}
+      >
+        {/* Window 1: Side-by-Side Video Course Window */}
+        {videoSplitOpen && (
+          <>
+            <section
+              className="code-video-window"
+              style={
+                videoLayout === 'top'
+                  ? { flexBasis: `${Math.min(54, Math.max(28, videoPaneRatio))}%` }
+                  : { flexBasis: `${videoPaneRatio}%` }
+              }
+              aria-label="Course Video Player Window"
+            >
+              {/* Video Window Header Bar */}
+              <div className="code-video-window-bar">
+                <div className="d-flex align-items-center gap-1 min-w-0 flex-grow-1">
+                  <span className="code-video-dot-icon" title="Course Video Window">
+                    <i className="bi bi-youtube" />
+                  </span>
+                  <select
+                    className="code-video-picker"
+                    aria-label="Select saved course video"
+                    value={selectedVideoId || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) {
+                        setSelectedVideoId(null);
+                        setUrlBarOpen(true);
+                        return;
+                      }
+                      setSelectedVideoId(val);
+                      setAdHocYouTubeId(null);
+                      setUrlBarOpen(false);
+                    }}
+                  >
+                    <option value="">
+                      {videosLoading
+                        ? 'Loading videos…'
+                        : videoLibrary.length === 0
+                          ? 'Paste any YouTube course URL…'
+                          : adHocYouTubeId
+                            ? 'Custom YouTube Link (Unsaved)'
+                            : `Choose saved video (${videoLibrary.length})…`}
+                    </option>
+                    {videoLibrary.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.title} {v.course_name ? `· ${v.course_name}` : ''} ({v.progress}%)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="d-flex align-items-center gap-1 flex-shrink-0">
+                  <button
+                    type="button"
+                    className={`code-mini-icon-btn ${urlBarOpen ? 'active' : ''}`}
+                    onClick={() => setUrlBarOpen((v) => !v)}
+                    title="Paste YouTube URL"
+                  >
+                    <i className="bi bi-link-45deg" />
+                  </button>
+
+                  <div className="code-layout-group d-none d-lg-inline-flex" role="group" aria-label="Window split layout">
+                    <button
+                      type="button"
+                      className={`code-mini-icon-btn ${videoLayout === 'left' ? 'active' : ''}`}
+                      onClick={() => setVideoLayout('left')}
+                      title="Video Left · Code Right"
+                    >
+                      <i className="bi bi-layout-split" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`code-mini-icon-btn ${videoLayout === 'right' ? 'active' : ''}`}
+                      onClick={() => setVideoLayout('right')}
+                      title="Code Left · Video Right"
+                    >
+                      <i className="bi bi-layout-sidebar-reverse" />
+                    </button>
+                    <button
+                      type="button"
+                      className={`code-mini-icon-btn ${videoLayout === 'top' ? 'active' : ''}`}
+                      onClick={() => setVideoLayout('top')}
+                      title="Video Top · Code Bottom"
+                    >
+                      <i className="bi bi-view-stacked" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`code-mini-icon-btn ${videoCompanionOpen ? 'active' : ''}`}
+                    onClick={() => setVideoCompanionOpen((v) => !v)}
+                    title={videoCompanionOpen ? 'Expand video (hide chapters & notes)' : 'Show chapters, notes & library'}
+                  >
+                    <i className={`bi ${videoCompanionOpen ? 'bi-chevron-down' : 'bi-list-check'}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="code-mini-icon-btn"
+                    onClick={() => setVideoSplitOpen(false)}
+                    title="Close Video Window"
+                  >
+                    <i className="bi bi-x-lg" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick Paste YouTube URL Bar */}
+              {(urlBarOpen || !activePlayerYtId) && (
+                <form onSubmit={handleWatchPastedUrl} className="code-video-url-bar">
+                  <input
+                    type="text"
+                    className="code-video-url-input"
+                    placeholder="Paste YouTube coding course URL (youtube.com/watch?v=... or youtu.be/...)"
+                    value={adHocYouTubeUrl}
+                    onChange={(e) => setAdHocYouTubeUrl(e.target.value)}
+                  />
+                  <button type="submit" className="code-video-url-go">
+                    <i className="bi bi-play-fill" /> Watch
+                  </button>
+                </form>
+              )}
+
+              {/* Embedded 16:9 YouTube Player */}
+              <div className={`code-video-player-stage ${!videoCompanionOpen ? 'is-expanded' : ''}`}>
+                {activePlayerYtId ? (
+                  <div className="code-video-aspect">
+                    <iframe
+                      key={`${activePlayerYtId}-${seekState.tick}`}
+                      src={buildYouTubeEmbedUrl(activePlayerYtId, seekState.seconds, seekState.autoplay)}
+                      title={activeVideo?.title || 'Coding Course Video'}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                      allowFullScreen
+                    />
+                  </div>
+                ) : (
+                  <div className="code-video-empty">
+                    <i className="bi bi-youtube text-danger" style={{ fontSize: '2.2rem' }} />
+                    <div className="fw-bold small mt-1">Watch &amp; Code Side-by-Side</div>
+                    <div className="text-center" style={{ fontSize: '0.73rem', opacity: 0.78, maxWidth: 320 }}>
+                      Paste any YouTube coding tutorial URL above or pick a saved course video from your library below.
+                    </div>
+                  </div>
+                )}
+
+                {/* Unsaved Ad-Hoc Video Quick Save Banner */}
+                {!activeVideo && adHocYouTubeId && (
+                  <div className="code-video-save-strip">
+                    <input
+                      type="text"
+                      className="code-video-save-input"
+                      placeholder="Optional lesson title to save into Video Studio…"
+                      value={adHocTitle}
+                      onChange={(e) => setAdHocTitle(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="code-video-save-btn"
+                      disabled={savingNewVideo}
+                      onClick={() => void handleSaveAdHocVideoToLibrary()}
+                    >
+                      <i className="bi bi-bookmark-plus-fill" />
+                      <span>{savingNewVideo ? 'Saving…' : 'Save to Library'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Video Companion Drawer: Chapters Auto-Tracker · Synced Video Notes · My Videos */}
+              {videoCompanionOpen && (
+                <div className="code-video-companion">
+                  <div className="code-video-subtabs">
+                    <button
+                      type="button"
+                      className={`code-video-subtab ${videoSubTab === 'chapters' ? 'active' : ''}`}
+                      onClick={() => setVideoSubTab('chapters')}
+                    >
+                      <i className="bi bi-list-check me-1" />
+                      Chapters{activeVideoSections.length > 0 ? ` (${activeVideoDoneSections}/${activeVideoSections.length})` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      className={`code-video-subtab ${videoSubTab === 'notes' ? 'active' : ''}`}
+                      onClick={() => setVideoSubTab('notes')}
+                    >
+                      <i className="bi bi-journal-text me-1" />
+                      Notes{videoNotesDirty ? ' •' : ''}
+                    </button>
+                    <button
+                      type="button"
+                      className={`code-video-subtab ${videoSubTab === 'library' ? 'active' : ''}`}
+                      onClick={() => setVideoSubTab('library')}
+                    >
+                      <i className="bi bi-collection-play me-1" />
+                      Library ({videoLibrary.length})
+                    </button>
+                  </div>
+
+                  <div className="code-video-subbody">
+                    {videoSubTab === 'chapters' && (
+                      activeVideo ? (
+                        <div className="d-flex flex-column gap-2">
+                          {/* Active video meta + quick daily tracking buttons */}
+                          <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div className="min-w-0">
+                              <div className="fw-bold text-truncate" style={{ fontSize: '0.78rem' }}>{activeVideo.title}</div>
+                              <div style={{ fontSize: '0.68rem', color: 'var(--cs-muted)' }}>
+                                {activeVideo.course_name || 'Video Studio'} · {activeVideo.progress}% complete
+                              </div>
+                            </div>
+                            <div className="d-flex align-items-center gap-1 flex-shrink-0">
+                              <button
+                                type="button"
+                                className="code-vid-chip"
+                                disabled={savingVideoTrack}
+                                onClick={() => void handleLogVideoWatchToday()}
+                                title="Log today's watch to Daily Habit Tracker"
+                              >
+                                <i className="bi bi-calendar2-check-fill text-success" />
+                                <span>{trackedVideoToday[activeVideo.id] ? 'Tracked ✓' : 'Track Today'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className={`code-vid-chip ${activeVideo.watched ? 'is-done' : ''}`}
+                                disabled={savingVideoTrack}
+                                onClick={() => void handleToggleVideoWatched()}
+                              >
+                                <i className={`bi ${activeVideo.watched ? 'bi-check-circle-fill' : 'bi-check2-all'}`} />
+                                <span>{activeVideo.watched ? '100%' : 'Mark Done'}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Progress bar */}
+                          <div className="code-vid-progress-track">
+                            <div className="code-vid-progress-fill" style={{ width: `${activeVideo.progress}%` }} />
+                          </div>
+
+                          {/* Chapter Checklist */}
+                          {activeVideoSections.length === 0 ? (
+                            <div style={{ fontSize: '0.72rem', color: 'var(--cs-muted)' }}>
+                              No chapters yet. Add timestamped checkpoints below so you can jump back to any code explanation in 1 click.
+                            </div>
+                          ) : (
+                            <div className="d-flex flex-column gap-1">
+                              {activeVideoSections.map((sec) => (
+                                <div key={sec.id} className={`code-vid-chapter-row ${sec.completed ? 'is-done' : ''}`}>
+                                  <input
+                                    type="checkbox"
+                                    className="form-check-input mt-0 flex-shrink-0"
+                                    checked={sec.completed}
+                                    disabled={savingVideoTrack}
+                                    onChange={() => void handleToggleVideoSection(sec.id)}
+                                    aria-label={`Mark ${sec.title} complete`}
+                                  />
+                                  {sec.timestamp && (
+                                    <button
+                                      type="button"
+                                      className="code-vid-ts-btn"
+                                      onClick={() => jumpToVideoTimestamp(sec.timestamp)}
+                                      title={`Jump video to ${sec.timestamp}`}
+                                    >
+                                      <i className="bi bi-play-fill" />
+                                      {sec.timestamp}
+                                    </button>
+                                  )}
+                                  <span
+                                    className="flex-grow-1 text-truncate"
+                                    style={{
+                                      fontSize: '0.74rem',
+                                      textDecoration: sec.completed ? 'line-through' : 'none',
+                                      opacity: sec.completed ? 0.65 : 1,
+                                    }}
+                                  >
+                                    {sec.title}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Quick Add Chapter */}
+                          <form onSubmit={(e) => void handleAddVideoChapter(e)} className="d-flex gap-1 mt-1">
+                            <input
+                              type="text"
+                              className="code-vid-mini-input"
+                              style={{ width: 68, flexShrink: 0 }}
+                              placeholder="04:30"
+                              value={newChapterTime}
+                              onChange={(e) => setNewChapterTime(e.target.value)}
+                              aria-label="Chapter timestamp"
+                            />
+                            <input
+                              type="text"
+                              className="code-vid-mini-input flex-grow-1"
+                              placeholder="Add chapter checkpoint (e.g. Lists & Loops)…"
+                              value={newChapterTitle}
+                              onChange={(e) => setNewChapterTitle(e.target.value)}
+                              aria-label="Chapter title"
+                            />
+                            <button type="submit" className="code-vid-chip" disabled={savingVideoTrack || !newChapterTitle.trim()}>
+                              <i className="bi bi-plus-lg" />
+                            </button>
+                          </form>
+                        </div>
+                      ) : (
+                        <div className="d-flex flex-column gap-2" style={{ fontSize: '0.74rem', color: 'var(--cs-muted)' }}>
+                          <div>
+                            {adHocYouTubeId
+                              ? 'Click "Save to Library" above to unlock chapter checkboxes, auto Daily Tracker sync, and synced Notes for this video.'
+                              : 'Select a saved video from your Library or paste a YouTube course URL above to practice side-by-side.'}
+                          </div>
+                          {videoLibrary.length > 0 && (
+                            <button
+                              type="button"
+                              className="code-vid-chip align-self-start"
+                              onClick={() => setVideoSubTab('library')}
+                            >
+                              <i className="bi bi-collection-play" /> Browse My Videos ({videoLibrary.length})
+                            </button>
+                          )}
+                        </div>
+                      )
+                    )}
+
+                    {videoSubTab === 'notes' && (
+                      activeVideo ? (
+                        <div className="d-flex flex-column gap-2 h-100">
+                          <div className="d-flex flex-wrap align-items-center justify-content-between gap-1">
+                            <span style={{ fontSize: '0.7rem', color: 'var(--cs-muted)' }}>
+                              Synced straight to your <strong>/notes</strong> in Supabase
+                            </span>
+                            <div className="d-flex gap-1">
+                              <button
+                                type="button"
+                                className="code-vid-chip"
+                                onClick={handleInsertCodeIntoNotes}
+                                title="Copy active editor file into your video notes"
+                              >
+                                <i className="bi bi-code-slash" /> Insert Code
+                              </button>
+                              <button
+                                type="button"
+                                className="code-vid-chip is-accent"
+                                disabled={savingVideoNotes}
+                                onClick={() => void handleSyncVideoNotes()}
+                              >
+                                <i className="bi bi-cloud-check-fill" />
+                                <span>{savingVideoNotes ? 'Syncing…' : 'Sync to Notes'}</span>
+                              </button>
+                            </div>
+                          </div>
+                          <textarea
+                            className="code-vid-notes-area"
+                            rows={5}
+                            placeholder="Write timestamp takeaways, formulas, or key coding concepts from this lesson…"
+                            value={videoNotesDraft}
+                            onChange={(e) => {
+                              setVideoNotesDraft(e.target.value);
+                              setVideoNotesDirty(true);
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: '0.74rem', color: 'var(--cs-muted)' }}>
+                          Save or select a library video first to sync study notes directly into AYUOB OS Notes.
+                        </div>
+                      )
+                    )}
+
+                    {videoSubTab === 'library' && (
+                      <div className="d-flex flex-column gap-2">
+                        <div className="d-flex gap-1">
+                          <input
+                            type="search"
+                            className="code-vid-mini-input flex-grow-1"
+                            placeholder="Filter your saved coding videos…"
+                            value={videoSearch}
+                            onChange={(e) => setVideoSearch(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="code-vid-chip"
+                            onClick={() => void loadVideoLibrary()}
+                            title="Refresh Video Studio library"
+                          >
+                            <i className="bi bi-arrow-clockwise" />
+                          </button>
+                        </div>
+
+                        {filteredVideoLibrary.length === 0 ? (
+                          <div style={{ fontSize: '0.73rem', color: 'var(--cs-muted)' }}>
+                            {videoLibrary.length === 0
+                              ? 'No saved videos yet. Paste any YouTube link at the top and click Save to Library!'
+                              : 'No videos match your search.'}
+                          </div>
+                        ) : (
+                          <div className="d-flex flex-column gap-1">
+                            {filteredVideoLibrary.map((vid) => {
+                              const isSelected = vid.id === activeVideo?.id;
+                              return (
+                                <button
+                                  key={vid.id}
+                                  type="button"
+                                  className={`code-vid-lib-card ${isSelected ? 'active' : ''}`}
+                                  onClick={() => {
+                                    setSelectedVideoId(vid.id);
+                                    setAdHocYouTubeId(null);
+                                    setUrlBarOpen(false);
+                                    setVideoSubTab('chapters');
+                                  }}
+                                >
+                                  {vid.youtube_id ? (
+                                    <img
+                                      src={youtubeThumbUrl(vid.youtube_id)}
+                                      alt=""
+                                      className="code-vid-lib-thumb"
+                                      loading="lazy"
+                                    />
+                                  ) : (
+                                    <div className="code-vid-lib-thumb d-flex align-items-center justify-content-center">
+                                      <i className="bi bi-play-btn-fill text-danger" />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-grow-1 text-start">
+                                    <div className="fw-semibold text-truncate" style={{ fontSize: '0.75rem' }}>
+                                      {vid.title}
+                                    </div>
+                                    <div className="text-truncate" style={{ fontSize: '0.66rem', color: 'var(--cs-muted)' }}>
+                                      {vid.course_name || 'Video Studio'} · {vid.progress}%
+                                    </div>
+                                  </div>
+                                  {isSelected && <i className="bi bi-play-circle-fill text-success flex-shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Draggable Multi-Window Resizer Bar */}
+            <div
+              className="code-split-resizer"
+              role="separator"
+              aria-orientation={videoLayout === 'top' ? 'horizontal' : 'vertical'}
+              aria-label="Drag to resize Video and Code windows"
+              title="Drag to resize · Double-click to reset"
+              onPointerDown={handleSplitDragStart}
+              onDoubleClick={() => setVideoPaneRatio(44)}
+            >
+              <span className="code-split-grip" />
+            </div>
+          </>
+        )}
+
+        {/* Window 2: Main IDE Workspace (Explorer + Code Editor + Output Console/Preview) */}
+        <div className={`code-studio-body ${videoSplitOpen ? 'is-compact-split' : ''}`}>
         {/* Left Explorer Sidebar */}
         {sidebarOpen && (
           <aside className="code-studio-sidebar">
@@ -970,8 +1846,10 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
           </aside>
         )}
 
-        {/* Center Editor Surface */}
-        <div className="code-studio-editor-col">
+        {/* Main Editor + Output Stack (stacks vertically when Video Split is open so code stays wide!) */}
+        <div className={`code-ide-stack ${videoSplitOpen ? 'is-stacked' : ''}`}>
+          {/* Center Editor Surface */}
+          <div className="code-studio-editor-col">
           {/* Open Tabs Bar */}
           <div className="code-tabs-bar">
             {openTabs.map((path) => {
@@ -1104,18 +1982,30 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
               {activeLang.toUpperCase()} · {lineCount} lines
             </span>
             <span className="d-none d-sm-inline">Ctrl+Enter Run · Ctrl+S Save</span>
-            <span>
-              {storageMode === 'gdrive'
-                ? 'Synced with Google Drive Cloud'
-                : storageMode === 'local'
-                  ? 'Synced with VS Code / Local Disk'
-                  : 'In-Browser Practice Mode'}
-            </span>
+            <div className="d-flex align-items-center gap-2">
+              <span className="d-none d-md-inline">
+                {storageMode === 'gdrive'
+                  ? 'Google Drive Cloud'
+                  : storageMode === 'local'
+                    ? 'VS Code / Local Disk'
+                    : 'Practice Mode'}
+              </span>
+              <button
+                type="button"
+                className="code-status-toggle"
+                onClick={() => setOutputOpen((v) => !v)}
+                title={outputOpen ? 'Collapse Console / Preview' : 'Expand Console / Preview'}
+              >
+                <i className={`bi ${outputOpen ? 'bi-terminal-dash' : 'bi-terminal-plus'} me-1`} />
+                {outputOpen ? 'Hide Output' : 'Show Output'}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Right Split Console & Live Preview Pane */}
-        <div className="code-studio-output-col">
+        {/* Split Console & Live Preview Pane */}
+        {outputOpen && (
+        <div className={`code-studio-output-col ${videoSplitOpen ? 'is-bottom-drawer' : ''}`}>
           <div className="code-output-tabs">
             <button
               type="button"
@@ -1158,6 +2048,14 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
                   <i className="bi bi-arrow-clockwise" />
                 </button>
               )}
+              <button
+                type="button"
+                className="code-mini-icon-btn"
+                onClick={() => setOutputOpen(false)}
+                title="Minimize output panel"
+              >
+                <i className="bi bi-chevron-down" />
+              </button>
             </div>
           </div>
 
@@ -1184,6 +2082,9 @@ export default function CodeStudio({ fullPage = false, onSessionLogged }: CodeSt
             />
           )}
         </div>
+        )}
+        </div>
+      </div>
       </div>
 
       {/* Modal: Connect Google Drive & VS Code (0 MB Supabase Storage) */}

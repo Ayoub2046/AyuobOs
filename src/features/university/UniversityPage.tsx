@@ -3,6 +3,8 @@ import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { api } from '../../services/api';
 import { getSupabase } from '../../services/supabase';
+import { useAuth } from '../../hooks/useAuth';
+import { resolveLearningTrack } from '../learning/learningTracks';
 import type { LearningPath, Project } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import ErrorBanner from '../../components/ui/ErrorBanner';
@@ -69,6 +71,8 @@ export default function UniversityPage() {
 
 function UniversityPageContent() {
   const toast = useToast();
+  const { profile, settings } = useAuth();
+  const isTechUser = resolveLearningTrack(profile, settings) === 'tech';
   const [tab, setTab] = useState<UniversityItemType>('assignment');
   const [items, setItems] = useState<UniversityVideoItem[]>([]);
   const [learningPaths, setLearningPaths] = useState<LearningPath[]>([]);
@@ -1011,6 +1015,16 @@ function UniversityPageContent() {
                         </div>
 
                         <div className="d-flex flex-wrap align-items-center gap-2">
+                          {isTechUser && (
+                            <a
+                              href={`/learning/code?video=${activeVideo.id}`}
+                              className="proj-action-pill text-decoration-none"
+                              title="Open this video side-by-side with AYUOB OS Code Studio"
+                            >
+                              <i className="bi bi-layout-split text-primary" />
+                              <span>Code Side-by-Side</span>
+                            </a>
+                          )}
                           <button
                             type="button"
                             className="proj-soft-lime-btn"
