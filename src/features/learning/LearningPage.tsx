@@ -16,6 +16,8 @@ import ImportButton from '../../components/import/ImportButton';
 import type { Course, LearningPath, LearningSession, Skill } from '../../types';
 import { resolveLearningTrack, TRACK_CONFIGS } from './learningTracks';
 import CodeStudio from './CodeStudio';
+import LearningFoldersPanel from './LearningFoldersPanel';
+import PythonMasteryHub from './PythonMasteryHub';
 import LinkedVideosWidget from '../../components/video/LinkedVideosWidget';
 import type { UniversityVideoItem } from '../../services/videoHub';
 
@@ -164,7 +166,7 @@ function timeAgo(iso: string): string {
   return days === 1 ? '1 day ago' : `${days} days ago`;
 }
 
-type Tab = 'overview' | 'paths' | 'courses' | 'sessions' | 'skills' | 'code';
+type Tab = 'overview' | 'folders' | 'python' | 'paths' | 'courses' | 'sessions' | 'skills' | 'code';
 
 export default function LearningPage() {
   return (
@@ -182,6 +184,8 @@ function LearningPageContent() {
   const { pathFields, courseFields, skillFields } = useMemo(() => makeFields(trackCfg.categories), [trackCfg.categories]);
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('overview');
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [practiceLessonId, setPracticeLessonId] = useState<string | null>(null);
   const [rangeDays, setRangeDays] = useState<7 | 14 | 30>(30);
   const [sessionModal, setSessionModal] = useState<{ open: boolean; pathId: string; title: string; duration: number; notes: string }>({
     open: false,
@@ -408,6 +412,8 @@ function LearningPageContent() {
               <div className="view-switcher" style={{ background: 'rgba(255,255,255,0.1)', borderColor: 'rgba(255,255,255,0.16)' }} role="group" aria-label="Learning sections">
                 {([
                   ['overview', 'Overview'],
+                  ['folders', 'Folders'],
+                  ...(isTechUser ? ([['python', 'Python Mastery']] as [Tab, string][]) : []),
                   ['paths', 'Paths'],
                   ['courses', 'Courses'],
                   ['sessions', 'Sessions'],
@@ -421,6 +427,8 @@ function LearningPageContent() {
                     style={tab === key ? { background: '#97f827', color: '#08172b' } : { color: '#e2e8f0' }}
                     onClick={() => setTab(key)}
                   >
+                    {key === 'folders' && <i className="bi bi-folder2-open me-1" />}
+                    {key === 'python' && <i className="bi bi-filetype-py me-1" />}
                     {key === 'code' && <i className="bi bi-code-slash me-1" />}
                     {label}
                   </button>
@@ -529,6 +537,13 @@ function LearningPageContent() {
                   <button
                     type="button"
                     className="btn btn-accent btn-sm rounded-pill px-3 fw-bold"
+                    onClick={() => setTab('python')}
+                  >
+                    <i className="bi bi-filetype-py me-1" />Python Mastery (36 Lessons)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline-light btn-sm rounded-pill px-3 fw-semibold"
                     onClick={() => setTab('code')}
                   >
                     <i className="bi bi-play-fill me-1" />Open Code Studio
@@ -542,6 +557,19 @@ function LearningPageContent() {
                 </div>
               </div>
             )}
+
+            {/* Learning Subject Folders Quick Strip (All Tracks — Python, Math, Data Science, etc.) */}
+            <LearningFoldersPanel
+              paths={paths.items}
+              courses={courses.items}
+              track={track}
+              isTechUser={isTechUser}
+              compactStrip
+              onSwitchToFoldersTab={(fid) => {
+                if (fid) setSelectedFolderId(fid);
+                setTab('folders');
+              }}
+            />
 
             {/* Field-Specific Academic Curriculum Strip (Health Science & Agricultural Science ONLY) */}
             {trackCfg.quickModules.length > 0 && (
@@ -1039,6 +1067,27 @@ function LearningPageContent() {
           </>
         ) : (
           <div className="mb-3">
+            {tab === 'folders' && (
+              <LearningFoldersPanel
+                paths={paths.items}
+                courses={courses.items}
+                track={track}
+                isTechUser={isTechUser}
+                initialFolderId={selectedFolderId}
+                onOpenPythonHub={() => setTab('python')}
+                onOpenVideoModal={(p) => setVideoModalPath(p)}
+                onOpenQuickSession={(pathId) => setSessionModal({ open: true, pathId, title: '', duration: 45, notes: '' })}
+              />
+            )}
+            {tab === 'python' && isTechUser && (
+              <PythonMasteryHub
+                onPracticeInCodeStudio={(lesson) => {
+                  setPracticeLessonId(lesson.id);
+                  setTab('code');
+                }}
+                onSyncedWorkspace={reloadAll}
+              />
+            )}
             {tab === 'paths' && (
               <ResourceManager<LearningPath>
                 title="Learning paths"
@@ -1093,7 +1142,7 @@ function LearningPageContent() {
               />
             )}
             {tab === 'code' && isTechUser && (
-              <CodeStudio onSessionLogged={reloadAll} />
+              <CodeStudio initialLessonId={practiceLessonId} onSessionLogged={reloadAll} />
             )}
           </div>
         )}

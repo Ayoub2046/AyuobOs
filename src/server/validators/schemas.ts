@@ -227,6 +227,23 @@ export const uiPreferencesSchema = z.object({
     )
     .max(100)
     .optional(),
+  learning_folders: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(80),
+        name: z.string().trim().min(1).max(120),
+        description: z.string().trim().max(400).optional(),
+        icon: z.string().trim().min(1).max(60).default('bi-folder-fill'),
+        color: z.string().regex(/^#[0-9a-fA-F]{3,8}$/, 'Invalid hex color').default('#2563eb'),
+        path_ids: z.array(z.string().trim().max(80)).max(200).default([]),
+        course_ids: z.array(z.string().trim().max(80)).max(300).default([]),
+        note_ids: z.array(z.string().trim().max(80)).max(200).optional(),
+        created_at: z.string().trim().max(60).optional(),
+      }),
+    )
+    .max(60)
+    .optional(),
+  completed_python_lessons: z.array(z.string().trim().max(80)).max(200).optional(),
 });
 
 export const loginBackgroundUpdate = z.object({

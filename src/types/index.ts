@@ -431,6 +431,18 @@ export interface CodeDriveBookmark {
   updated_at?: string;
 }
 
+export interface LearningFolder {
+  id: string;
+  name: string;
+  description?: string;
+  icon: string;
+  color: string;
+  path_ids: string[];
+  course_ids: string[];
+  note_ids?: string[];
+  created_at?: string;
+}
+
 export interface UiPreferences {
   accent_color?: string;
   density?: 'compact' | 'comfortable' | 'spacious';
@@ -442,6 +454,8 @@ export interface UiPreferences {
   vscode_workspace_root?: string | null;
   google_drive_client_id?: string | null;
   code_drive_bookmarks?: CodeDriveBookmark[];
+  learning_folders?: LearningFolder[];
+  completed_python_lessons?: string[];
 }
 
 export interface UserSettings {

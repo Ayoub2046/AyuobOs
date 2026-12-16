@@ -6258,3 +6258,75 @@ button.proj-detail-kpi:hover {
     min-height: 230px;
   }
 }
+
+/* ============================================================================
+   AYUOB OS — Learning Subject Folders & Python Mastery Hub
+   ============================================================================ */
+.learning-folder-tile {
+  padding: 12px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--ayuob-border);
+  background: var(--ayuob-soft);
+  color: inherit;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.learning-folder-tile:hover {
+  transform: translateY(-2px);
+  border-color: rgba(151, 248, 39, 0.75);
+  box-shadow: 0 8px 20px rgba(8, 23, 43, 0.08);
+}
+.learning-folder-card {
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--ayuob-border);
+  background: var(--ayuob-card);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.learning-folder-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--folder-accent, #2563eb);
+  box-shadow: 0 10px 24px rgba(8, 23, 43, 0.09);
+}
+.learning-folder-card.is-selected {
+  border-color: var(--folder-accent, #2563eb);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--folder-accent, #2563eb) 28%, transparent);
+}
+.learning-folder-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+.learning-folder-icon.is-lg {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  font-size: 1.25rem;
+}
+.py-lesson-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.py-lesson-nav-btn:hover {
+  background: var(--ayuob-soft);
+}
+.py-lesson-nav-btn.is-active {
+  background: rgba(151, 248, 39, 0.16);
+  border-color: rgba(151, 248, 39, 0.55);
+  font-weight: 600;
+}

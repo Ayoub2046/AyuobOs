@@ -30,6 +30,18 @@ type UiPreferences = {
     project_id?: string | null;
     updated_at?: string;
   }>;
+  learning_folders?: Array<{
+    id: string;
+    name: string;
+    description?: string;
+    icon: string;
+    color: string;
+    path_ids: string[];
+    course_ids: string[];
+    note_ids?: string[];
+    created_at?: string;
+  }>;
+  completed_python_lessons?: string[];
 };
 
 function formatSettingsRow(row: Record<string, unknown>) {

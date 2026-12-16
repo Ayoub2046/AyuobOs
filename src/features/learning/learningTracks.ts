@@ -177,10 +177,12 @@ export const TRACK_CONFIGS: Record<LearningTrack, TrackConfig> = {
       curriculumSubtitle: '',
     },
     categories: [
+      'Python',
+      'Data Science',
+      'Mathematics',
       'Artificial Intelligence',
       'Machine Learning',
       'Deep Learning',
-      'Data Science',
       'Full-Stack Development',
       'Software Engineering',
       'Python',

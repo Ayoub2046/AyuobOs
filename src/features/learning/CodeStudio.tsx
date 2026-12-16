@@ -42,6 +42,7 @@ import {
   type UniversityVideoItem,
   type VideoSection,
 } from '../../services/videoHub';
+import { findPythonLesson } from '../../data/pythonMasteryCurriculum';
 import Modal from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
 
@@ -56,6 +57,7 @@ interface CodeStudioProps {
   fullPage?: boolean;
   initialVideoId?: string | null;
   initialYouTubeUrl?: string | null;
+  initialLessonId?: string | null;
   onSessionLogged?: () => void;
 }
 
@@ -67,6 +69,7 @@ export default function CodeStudio({
   fullPage = false,
   initialVideoId = null,
   initialYouTubeUrl = null,
+  initialLessonId = null,
   onSessionLogged,
 }: CodeStudioProps) {
   const { settings, updateSettings } = useAuth();
@@ -220,6 +223,39 @@ export default function CodeStudio({
       }
     }
 
+    const queryLessonId = initialLessonId || params?.get('lesson') || null;
+    const lesson = findPythonLesson(queryLessonId);
+    if (lesson) {
+      const lessonFiles: WorkspaceFile[] = [
+        { path: lesson.codeTitle, content: lesson.code, dirty: false },
+        {
+          path: 'challenge.py',
+          content: `# Practice Challenge — Lesson ${lesson.number}: ${lesson.title}\n# Task: ${lesson.practicePrompt}\n\n# Write your solution below and press Ctrl+Enter to run!\n\n`,
+          dirty: false,
+        },
+        {
+          path: 'lesson_notes.md',
+          content: `# Lesson ${lesson.number}: ${lesson.title}\n\n${lesson.explanation.join('\n\n')}\n\n## Key Takeaways\n${lesson.keyPoints.map((k) => `- ${k}`).join('\n')}\n\n## Pro Tip\n> ${lesson.proTip}\n`,
+          dirty: false,
+        },
+      ];
+      setFiles(lessonFiles);
+      setOpenTabs([lesson.codeTitle, 'challenge.py']);
+      setActivePath(lesson.codeTitle);
+      setWorkspaceName(`Lesson ${lesson.number}: ${lesson.title}`);
+      setStorageMode('sandbox');
+      setOutputTab('console');
+      setOutputOpen(true);
+      setConsoleLogs([
+        {
+          id: `lesson-${lesson.id}`,
+          level: 'system',
+          text: `Loaded Python Mastery Lesson ${lesson.number}: "${lesson.title}". Press Ctrl+Enter or click Run to execute real Python 3!`,
+          time: nowTime(),
+        },
+      ]);
+    }
+
     void loadVideoLibrary().then((list) => {
       if (!mounted) return;
       if (queryVideoId) {
@@ -236,7 +272,7 @@ export default function CodeStudio({
     return () => {
       mounted = false;
     };
-  }, [initialVideoId, initialYouTubeUrl, loadVideoLibrary]);
+  }, [initialVideoId, initialYouTubeUrl, initialLessonId, loadVideoLibrary]);
 
   // Sync browser Fullscreen API state
   useEffect(() => {

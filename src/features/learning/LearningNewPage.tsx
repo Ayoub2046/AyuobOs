@@ -51,7 +51,12 @@ function LearningNewContent() {
   const [courses, setCourses] = useState<string[]>(() => [...TEMPLATES[0].courses]);
 
   useEffect(() => {
-    setCategory(trackCfg.categories[0]);
+    const paramCat = new URLSearchParams(window.location.search).get('category');
+    if (paramCat && trackCfg.categories.includes(paramCat)) {
+      setCategory(paramCat);
+    } else {
+      setCategory(trackCfg.categories[0]);
+    }
     setSelectedTemplate(trackCfg.pathTemplates[0].id);
     setCourses([...trackCfg.pathTemplates[0].courses]);
   }, [track]);
