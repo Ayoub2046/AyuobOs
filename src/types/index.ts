@@ -456,6 +456,23 @@ export interface RestDaysConfig {
   protect_streaks?: boolean;
 }
 
+export type FocusPresetKey = 'pomodoro' | 'deep_work' | 'sprint' | 'short_break' | 'long_break' | 'custom';
+
+export interface ActiveFocusTimerState {
+  status: 'idle' | 'running' | 'paused';
+  preset: FocusPresetKey;
+  mode: FocusSessionType;
+  total_seconds: number;
+  paused_remaining_seconds: number;
+  target_end_ms: number | null;
+  started_at: string | null;
+  project_id?: string | null;
+  task_id?: string | null;
+  label?: string | null;
+  floating_hud?: boolean;
+  updated_at?: number;
+}
+
 export interface UiPreferences {
   accent_color?: string;
   density?: 'compact' | 'comfortable' | 'spacious';
@@ -470,6 +487,7 @@ export interface UiPreferences {
   learning_folders?: LearningFolder[];
   completed_python_lessons?: string[];
   rest_days_config?: RestDaysConfig;
+  active_focus_timer?: ActiveFocusTimerState | null;
 }
 
 export interface UserSettings {

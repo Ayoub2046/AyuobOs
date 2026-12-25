@@ -1,10 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import { bulkDeleteItems } from '../../services/bulkDelete';
-import type { FocusSession, Project, Task, UserSettings } from '../../types';
+import {
+  FOCUS_PRESETS,
+  formatFocusClock,
+  useGlobalFocusTimer,
+} from '../../services/focusTimerStore';
+import type { FocusPresetKey, FocusSession, Project, Task, UserSettings } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import EmptyState from '../../components/ui/EmptyState';
 import Modal from '../../components/ui/Modal';
@@ -12,8 +17,7 @@ import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar
 import { DoughnutChart, LineChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 
-type Mode = 'focus' | 'short_break' | 'long_break' | 'custom';
-type PresetKey = 'pomodoro' | 'deep_work' | 'short_break' | 'long_break' | 'custom';
+type PresetKey = FocusPresetKey;
 
 interface FocusStats {
   total_minutes: number;
@@ -23,18 +27,10 @@ interface FocusStats {
   by_week: Record<string, number>;
 }
 
-const presetMeta: Record<PresetKey, { label: string; mode: Mode; minutes: number; caption: string; emoji: string }> = {
-  pomodoro: { label: 'Pomodoro Mode', mode: 'focus', minutes: 25, caption: 'Focus Time', emoji: '🍅' },
-  deep_work: { label: 'Deep Work (50m)', mode: 'custom', minutes: 50, caption: 'Deep Work', emoji: '⚡' },
-  short_break: { label: 'Short Break (5m)', mode: 'short_break', minutes: 5, caption: 'Short Break', emoji: '☕' },
-  long_break: { label: 'Long Break (15m)', mode: 'long_break', minutes: 15, caption: 'Long Break', emoji: '🌿' },
-  custom: { label: 'Custom Timer', mode: 'custom', minutes: 30, caption: 'Custom Focus', emoji: '⏱️' },
-};
+const presetMeta = FOCUS_PRESETS;
 
 function fmt(seconds: number): string {
-  const m = Math.floor(seconds / 60).toString().padStart(2, '0');
-  const s = (seconds % 60).toString().padStart(2, '0');
-  return `${m}:${s}`;
+  return formatFocusClock(seconds);
 }
 
 function fmtHoursMinutes(minutes: number): string {
@@ -72,14 +68,10 @@ export default function FocusPage() {
 }
 
 function FocusPageContent() {
-  const [preset, setPreset] = useState<PresetKey>('pomodoro');
-  const [customMinutes, setCustomMinutes] = useState(30);
-  const [remaining, setRemaining] = useState(25 * 60);
-  const [running, setRunning] = useState(false);
-  const [startedAt, setStartedAt] = useState<string | null>(null);
-  const [projectId, setProjectId] = useState('');
-  const [taskId, setTaskId] = useState('');
-  const [saving, setSaving] = useState(false);
+  const timer = useGlobalFocusTimer({ handleAutoFinish: false });
+  const [customMinutes, setCustomMinutes] = useState(() =>
+    Math.max(1, Math.round(timer.state.total_seconds / 60)),
+  );
   const [chartDaysCount, setChartDaysCount] = useState<7 | 14 | 30>(7);
   const [configOpen, setConfigOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -93,13 +85,14 @@ function FocusPageContent() {
   const sessions = useApiList<FocusSession>('/api/focus', { page_size: 50, sort: 'started_at', dir: 'desc' });
   const settings = useApiData<UserSettings>('/api/profile/settings');
 
-  const activePreset = presetMeta[preset];
-  const mode: Mode = activePreset.mode;
-  const totalMinutes = preset === 'custom' ? customMinutes : activePreset.minutes;
-  const totalSeconds = Math.max(60, totalMinutes * 60);
-
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
+  const preset = timer.state.preset;
+  const activePreset = presetMeta[preset] ?? presetMeta.pomodoro;
+  const remaining = timer.remainingSeconds;
+  const running = timer.isRunning;
+  const totalSeconds = Math.max(60, timer.state.total_seconds);
+  const projectId = timer.state.project_id ?? '';
+  const taskId = timer.state.task_id ?? '';
+  const saving = timer.saving;
 
   useEffect(() => {
     if (settings.data?.daily_goal_minutes) {
@@ -107,68 +100,43 @@ function FocusPageContent() {
     }
   }, [settings.data?.daily_goal_minutes]);
 
+  // Pre-select task when navigated from Smart Day Planner (/focus?task=<id>)
   useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => setRemaining((r) => r - 1), 1000);
-    return () => window.clearInterval(id);
-  }, [running]);
-
-  useEffect(() => {
-    if (remaining > 0 || !running) return;
-    setRunning(false);
-    const activeMode = modeRef.current;
-    void (async () => {
-      try {
-        setSaving(true);
-        await api.post('/api/focus', {
-          session_type: activeMode,
-          duration_minutes: Math.round(totalSeconds / 60),
-          started_at: startedAt ?? new Date(Date.now() - totalSeconds * 1000).toISOString(),
-          ended_at: new Date().toISOString(),
-          completed: true,
-          project_id: projectId || null,
-          task_id: taskId || null,
+    if (typeof window === 'undefined' || !tasks.items.length) return;
+    const paramTask = new URLSearchParams(window.location.search).get('task');
+    if (paramTask) {
+      const found = tasks.items.find((t) => t.id === paramTask);
+      if (found) {
+        timer.setLink({
+          taskId: found.id,
+          projectId: found.project_id ?? null,
+          label: found.title.slice(0, 80),
         });
-        toast.success(`${activePreset.label} saved`, `${Math.round(totalSeconds / 60)} minutes recorded`);
-        await Promise.all([stats.reload(), sessions.reload()]);
-      } catch (err) {
-        toast.error('Could not save session', err instanceof Error ? err.message : undefined);
-      } finally {
-        setSaving(false);
+        window.history.replaceState({}, '', '/focus');
       }
-    })();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remaining, running]);
+  }, [tasks.items.length]);
+
+  // Refresh stats & history whenever the global timer completes a session
+  useEffect(() => {
+    const onCompleted = () => {
+      void Promise.all([stats.reload(), sessions.reload()]);
+    };
+    window.addEventListener('ayuob:focus-completed', onCompleted);
+    return () => window.removeEventListener('ayuob:focus-completed', onCompleted);
+  }, [stats, sessions]);
 
   function selectPreset(next: PresetKey, autoStart = false) {
-    setPreset(next);
-    const mins = next === 'custom' ? customMinutes : presetMeta[next].minutes;
-    setRemaining(mins * 60);
-    if (autoStart) {
-      setStartedAt(new Date().toISOString());
-      setRunning(true);
-    } else {
-      setRunning(false);
-      setStartedAt(null);
-    }
+    timer.selectPreset(next, customMinutes, autoStart);
   }
 
   function toggle() {
-    if (running) {
-      setRunning(false);
-      return;
-    }
-    if (remaining <= 0 || remaining === totalSeconds) {
-      setRemaining(totalSeconds);
-      setStartedAt(new Date().toISOString());
-    }
-    setRunning(true);
+    timer.toggle();
   }
 
   function reset() {
-    setRunning(false);
-    setStartedAt(null);
-    setRemaining(totalSeconds);
+    timer.reset();
   }
 
   async function saveDailyGoal(e: React.FormEvent) {
@@ -603,26 +571,35 @@ function FocusPageContent() {
                 id="focus-custom-mins"
                 type="number"
                 min={1}
-                max={480}
+                max={240}
                 className="form-control"
                 value={customMinutes}
                 onChange={(e) => {
-                  const v = Math.max(1, Math.min(480, Number(e.target.value) || 1));
+                  const v = Math.max(1, Math.min(240, Number(e.target.value) || 1));
                   setCustomMinutes(v);
-                  if (preset === 'custom' && !running) setRemaining(v * 60);
+                  if (!running) timer.setCustomDuration(v, false);
                 }}
               />
             </div>
             <div className="col-md-6">
               <label className="form-label small fw-semibold" htmlFor="focus-project">Link project</label>
-              <select id="focus-project" className="form-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+              <select id="focus-project" className="form-select" value={projectId} onChange={(e) => timer.setLink({ projectId: e.target.value || null })}>
                 <option value="">No project</option>
                 {projects.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
             <div className="col-md-6">
               <label className="form-label small fw-semibold" htmlFor="focus-task">Link task</label>
-              <select id="focus-task" className="form-select" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
+              <select
+                id="focus-task"
+                className="form-select"
+                value={taskId}
+                onChange={(e) => {
+                  const tid = e.target.value || null;
+                  const found = tasks.items.find((t) => t.id === tid);
+                  timer.setLink({ taskId: tid, ...(found ? { label: found.title.slice(0, 80) } : {}) });
+                }}
+              >
                 <option value="">No task</option>
                 {tasks.items.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
               </select>

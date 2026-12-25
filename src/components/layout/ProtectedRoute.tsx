@@ -43,7 +43,8 @@ function Guard({ children, ownerOnly }: { children: ReactNode; ownerOnly: boolea
     );
   }
 
-  if (loading || profileLoading || (session && !profile && !error)) {
+  // NEVER unmount the already-mounted workspace during background refreshes!
+  if (!profile && (loading || profileLoading || (session && !error))) {
     return (
       <div className="auth-shell">
         <div style={{ width: 420 }}><LoadingSkeleton rows={6} height={14} /><div className="text-center text-muted-ayuob small mt-3">Verifying your session…</div></div>

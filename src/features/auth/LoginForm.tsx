@@ -154,14 +154,20 @@ export default function LoginForm() {
       .then((res) => { if (mounted && res) setBgConfig(res); })
       .catch(() => undefined);
 
-    // If a Super Admin is currently signed in on this browser, allow quick background customization
+    // If the user ALREADY has a valid persisted session on this device, skip the login screen
+    // and enter AYUOB OS directly (unless they explicitly opened /login?stay=1 or ?expired=1).
     const supabase = getSupabase();
     if (supabase && params.get('expired') !== '1') {
       void supabase.auth.getSession().then(async ({ data }) => {
         if (!mounted || !data.session) return;
         try {
           const me = await api.get<Profile>('/api/profile/me');
-          if (mounted && me?.is_owner === true) setIsOwnerSession(true);
+          if (!mounted || !me) return;
+          if (params.get('stay') === '1') {
+            if (me.is_owner === true) setIsOwnerSession(true);
+          } else {
+            window.location.replace(safeNext());
+          }
         } catch {
           // Ignore if session expired
         }
@@ -186,7 +192,7 @@ export default function LoginForm() {
   async function signInWithOAuth(provider: 'google' | 'github' | 'azure') {
     setFormError(null);
     try {
-      const supabase = getSupabase();
+      const supabase = resetSupabaseSession(true);
       if (!supabase) { setFormError('Supabase is not configured.'); return; }
       setOauthBusy(provider);
       const { error } = await supabase.auth.signInWithOAuth({

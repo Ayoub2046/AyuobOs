@@ -49,6 +49,20 @@ type UiPreferences = {
     pause_reminders?: boolean;
     protect_streaks?: boolean;
   };
+  active_focus_timer?: {
+    status: 'idle' | 'running' | 'paused';
+    preset: 'pomodoro' | 'deep_work' | 'sprint' | 'short_break' | 'long_break' | 'custom';
+    mode: 'focus' | 'short_break' | 'long_break' | 'custom';
+    total_seconds: number;
+    paused_remaining_seconds: number;
+    target_end_ms: number | null;
+    started_at: string | null;
+    project_id?: string | null;
+    task_id?: string | null;
+    label?: string | null;
+    floating_hud?: boolean;
+    updated_at?: number;
+  } | null;
 };
 
 function formatSettingsRow(row: Record<string, unknown>) {

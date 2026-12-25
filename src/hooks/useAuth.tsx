@@ -1,6 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { clearLocalSession, getSupabase, supabaseConfigured } from '../services/supabase';
+import {
+  clearLocalSession,
+  getSupabase,
+  refreshAccessTokenDetailed,
+  supabaseConfigured,
+} from '../services/supabase';
 import { api, ApiError } from '../services/api';
 import { setLanguage } from '../services/i18n';
 import type { Profile, UiPreferences, UserSettings } from '../types';
@@ -56,6 +61,8 @@ function useAuthState(): AuthState {
   const [profileLoading, setProfileLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlightRef = useRef<Promise<void> | null>(null);
+  const profileRef = useRef<Profile | null>(null);
+  profileRef.current = profile;
 
   const refreshSettings = useCallback(async () => {
     try {
@@ -67,11 +74,13 @@ function useAuthState(): AuthState {
     }
   }, []);
 
-  const loadProfile = useCallback(async () => {
+  const loadProfile = useCallback(async (opts?: { silent?: boolean }) => {
     if (inFlightRef.current) return inFlightRef.current;
+    const isSilent = opts?.silent === true || profileRef.current !== null;
     const task = (async () => {
       try {
-        setProfileLoading(true);
+        // NEVER trigger blocking loading state once profile is already mounted — prevents full-app unmount/reset!
+        if (!isSilent) setProfileLoading(true);
         const [me, userSettings] = await Promise.all([
           api.get<Profile>('/api/profile/me'),
           api.get<UserSettings>('/api/profile/settings').catch(() => null),
@@ -84,21 +93,49 @@ function useAuthState(): AuthState {
         setError(null);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
-          // Session is genuinely expired or revoked even after refresh attempt — clear local cache and redirect cleanly
-          await clearLocalSession();
-          setSession(null);
-          setProfile(null);
-          setSettings(null);
-          setError(null);
-          if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-            const next = encodeURIComponent(window.location.pathname + window.location.search);
-            window.location.replace(`/login?expired=1&next=${next}`);
+          // Only sign out if Supabase confirms the refresh token is permanently revoked/invalid!
+          const refreshed = await refreshAccessTokenDetailed();
+          if (refreshed.token) {
+            try {
+              const [me, userSettings] = await Promise.all([
+                api.get<Profile>('/api/profile/me'),
+                api.get<UserSettings>('/api/profile/settings').catch(() => null),
+              ]);
+              setProfile(me);
+              if (userSettings) {
+                setSettings(userSettings);
+                applyUiToDom(userSettings);
+              }
+              setError(null);
+              return;
+            } catch {
+              // Fall through below
+            }
+          }
+          if (refreshed.permanentlyInvalid) {
+            await clearLocalSession();
+            setSession(null);
+            setProfile(null);
+            setSettings(null);
+            setError(null);
+            if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+              const next = encodeURIComponent(window.location.pathname + window.location.search);
+              window.location.replace(`/login?expired=1&next=${next}`);
+            }
+            return;
+          }
+          // Transient network / wake-up error: keep the user's persisted session intact!
+          if (!profileRef.current) {
+            setError('Reconnecting to AYUOB OS… Tap Retry once your connection is steady.');
           }
           return;
         }
-        setProfile(null);
-        setSettings(null);
-        setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Failed to load profile');
+        // Preserve already-loaded profile on transient background refresh errors (never blank the app!)
+        if (!profileRef.current) {
+          setProfile(null);
+          setSettings(null);
+          setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Failed to load profile');
+        }
       } finally {
         setProfileLoading(false);
         inFlightRef.current = null;
@@ -152,31 +189,50 @@ function useAuthState(): AuthState {
     let mounted = true;
     let lastUserId: string | null = null;
 
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
-      setSession(data.session);
+      let activeSession = data.session;
+      // If user closed the app for >1h and reopened it, proactively refresh expired access token before rendering
+      if (activeSession?.expires_at) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (activeSession.expires_at - nowSec <= 90) {
+          await refreshAccessTokenDetailed();
+          const refreshed = await supabase.auth.getSession();
+          if (refreshed.data.session) activeSession = refreshed.data.session;
+        }
+      }
+      if (!mounted) return;
+      setSession(activeSession);
       setLoading(false);
-      if (data.session) {
-        lastUserId = data.session.user.id;
+      if (activeSession) {
+        lastUserId = activeSession.user.id;
         void loadProfile();
       }
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, newSession) => {
       if (!mounted) return;
-      setSession(newSession);
-      if (!newSession) {
+      if (event === 'SIGNED_OUT') {
         lastUserId = null;
+        setSession(null);
         setProfile(null);
         setSettings(null);
         setError(null);
         applyUiToDom(null);
         return;
       }
-      if (event === 'INITIAL_SESSION' && lastUserId === newSession.user.id) return;
-      if (event === 'TOKEN_REFRESHED' && lastUserId === newSession.user.id) return;
+      if (!newSession) return;
+      setSession(newSession);
+      // CRITICAL FIX: Supabase v2 fires SIGNED_IN / TOKEN_REFRESHED on tab refocus (visibilitychange).
+      // Ignore same-user re-emissions so returning to the tab NEVER unmounts/reloads the app!
+      if (
+        lastUserId === newSession.user.id &&
+        (event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN' || event === 'USER_UPDATED')
+      ) {
+        return;
+      }
       lastUserId = newSession.user.id;
-      void loadProfile();
+      void loadProfile({ silent: profileRef.current !== null });
     });
 
     return () => { mounted = false; sub.subscription.unsubscribe(); };

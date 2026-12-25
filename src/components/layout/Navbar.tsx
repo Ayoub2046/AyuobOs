@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import GlobalSearch from './GlobalSearch';
+import GlobalFocusTimer from '../focus/GlobalFocusTimer';
 import NotificationDropdown from './NotificationDropdown';
 import ProfileDropdown from './ProfileDropdown';
 import QuickAdd from './QuickAdd';
@@ -57,6 +58,7 @@ export default function Navbar({ collapsed, onToggleCollapse, onOpenMobile }: Na
         <GlobalSearch />
       </div>
       <div className="d-flex align-items-center gap-1 gap-sm-2 ms-auto flex-shrink-0">
+        <GlobalFocusTimer />
         {canInstall && (
           <button
             type="button"

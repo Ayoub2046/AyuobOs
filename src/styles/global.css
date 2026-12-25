@@ -6447,3 +6447,210 @@ button.proj-detail-kpi:hover {
   border: 1px solid rgba(151, 248, 39, 0.4);
   box-shadow: 0 6px 18px rgba(8, 23, 43, 0.05);
 }
+
+/* ============================================================================
+   AYUOB OS — Global Persistent Focus Timer (Navbar Pill + Popover + Mini HUD)
+   ============================================================================ */
+.global-focus-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.global-focus-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--ayuob-border);
+  background: var(--ayuob-soft);
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.global-focus-pill.is-running {
+  background: linear-gradient(135deg, #07172d 0%, #0f2c59 100%);
+  border-color: rgba(151, 248, 39, 0.6);
+  box-shadow: 0 4px 16px rgba(151, 248, 39, 0.22);
+}
+.global-focus-pill.is-paused {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.5);
+}
+.global-focus-main-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.77rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.global-focus-pill.is-running .global-focus-main-btn {
+  color: #97f827;
+}
+.global-focus-pill.is-paused .global-focus-main-btn {
+  color: #b45309;
+}
+[data-bs-theme='dark'] .global-focus-pill.is-paused .global-focus-main-btn {
+  color: #fcd34d;
+}
+.global-focus-clock {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.global-focus-mode-chip {
+  font-size: 0.67rem;
+  font-weight: 600;
+  color: rgba(241, 245, 249, 0.85);
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.global-focus-pill.is-paused .global-focus-mode-chip {
+  color: inherit;
+  opacity: 0.85;
+}
+.global-focus-quick-btn {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(151, 248, 39, 0.2);
+  color: #97f827;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.14s ease;
+}
+.global-focus-quick-btn:hover {
+  transform: scale(1.06);
+  background: #97f827;
+  color: #08172b;
+}
+.global-focus-pill.is-paused .global-focus-quick-btn {
+  background: #f59e0b;
+  color: #ffffff;
+}
+.global-focus-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #97f827;
+  box-shadow: 0 0 0 0 rgba(151, 248, 39, 0.75);
+  animation: focusPulseDot 1.6s infinite;
+  flex-shrink: 0;
+}
+@keyframes focusPulseDot {
+  0% { box-shadow: 0 0 0 0 rgba(151, 248, 39, 0.7); }
+  70% { box-shadow: 0 0 0 7px rgba(151, 248, 39, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(151, 248, 39, 0); }
+}
+
+.global-focus-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 332px;
+  max-width: calc(100vw - 24px);
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--ayuob-card);
+  border: 1px solid var(--ayuob-border);
+  box-shadow: 0 22px 54px rgba(8, 23, 43, 0.28);
+  z-index: 1085;
+  animation: notifPopIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.global-focus-pop-head {
+  padding: 14px 16px;
+  background: linear-gradient(135deg, #061428 0%, #0d2b57 65%, #123e72 100%);
+  color: #ffffff;
+}
+.global-focus-big-clock {
+  font-size: 2.15rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+.global-focus-pop-body {
+  padding: 13px 15px;
+}
+
+/* Floating Corner Mini-HUD */
+.global-focus-hud {
+  position: fixed;
+  right: 18px;
+  bottom: 20px;
+  z-index: 1055;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 218px;
+  max-width: 300px;
+  padding: 10px 12px 10px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(6, 20, 40, 0.96), rgba(13, 43, 87, 0.96));
+  color: #f8fafc;
+  border: 1px solid rgba(151, 248, 39, 0.45);
+  box-shadow: 0 18px 40px rgba(4, 16, 38, 0.42);
+  backdrop-filter: blur(12px);
+}
+.global-focus-hud.is-paused {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+.global-focus-hud-clock {
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: #97f827;
+}
+.global-focus-hud.is-paused .global-focus-hud-clock {
+  color: #fcd34d;
+}
+.global-focus-hud-label {
+  font-size: 0.68rem;
+  color: rgba(226, 232, 240, 0.8);
+  max-width: 130px;
+}
+.global-focus-hud-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.global-focus-hud-btn.is-primary {
+  background: #97f827;
+  color: #08172b;
+  border-color: #97f827;
+}
+
+@media (max-width: 991.98px) {
+  .global-focus-hud {
+    right: 12px;
+    bottom: 78px; /* Sit cleanly above mobile bottom navigation bar */
+  }
+  .global-focus-popover {
+    position: fixed;
+    top: 64px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-width: 380px;
+    margin-left: auto;
+  }
+}

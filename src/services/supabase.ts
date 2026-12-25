@@ -57,16 +57,37 @@ export const supabaseUrl = initial.url;
 let client: SupabaseClient | null = null;
 
 const REMEMBER_KEY = 'ayuob.auth.persist';
+const AUTH_STORAGE_KEY = 'ayuob.auth';
 
-/** Session storage follows the "remember me" choice across reloads. */
+/**
+ * Migrate any legacy sessionStorage token into localStorage so closing and
+ * reopening the browser or installed PWA NEVER asks the user to sign in again.
+ */
+function migrateLegacySessionToLocal(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const legacy = window.sessionStorage.getItem(AUTH_STORAGE_KEY);
+    const current = window.localStorage.getItem(AUTH_STORAGE_KEY);
+    if (legacy && !current) {
+      window.localStorage.setItem(AUTH_STORAGE_KEY, legacy);
+    }
+    if (legacy) window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    if (window.localStorage.getItem(REMEMBER_KEY) === 'session') {
+      window.localStorage.setItem(REMEMBER_KEY, 'local');
+    }
+  } catch {
+    // Storage access blocked (private mode) — ignore safely
+  }
+}
+
+/** Always use persistent localStorage by default so closing the app keeps the user signed in. */
 function preferredStorage(): Storage | undefined {
   if (typeof window === 'undefined') return undefined;
+  migrateLegacySessionToLocal();
   try {
-    return window.localStorage.getItem(REMEMBER_KEY) === 'session'
-      ? window.sessionStorage
-      : window.localStorage;
-  } catch {
     return window.localStorage;
+  } catch {
+    return undefined;
   }
 }
 
@@ -78,7 +99,7 @@ function buildClient(): SupabaseClient | null {
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
-      storageKey: 'ayuob.auth',
+      storageKey: AUTH_STORAGE_KEY,
       storage: preferredStorage(),
     },
   });
@@ -90,43 +111,96 @@ export function getSupabase(): SupabaseClient | null {
   return client;
 }
 
-/** Recreate the client choosing session persistence (used at login time). */
-export function resetSupabaseSession(remember: boolean): SupabaseClient | null {
+/** Recreate the client keeping persistent storage (used at login time). */
+export function resetSupabaseSession(remember = true): SupabaseClient | null {
   if (!isSupabaseClientConfigured()) return null;
-  try { window.localStorage.setItem(REMEMBER_KEY, remember ? 'local' : 'session'); } catch { /* ignore */ }
+  try { window.localStorage.setItem(REMEMBER_KEY, remember ? 'local' : 'local'); } catch { /* ignore */ }
   client = buildClient();
   return client;
 }
 
-let refreshInFlight: Promise<string | null> | null = null;
+export interface RefreshTokenOutcome {
+  token: string | null;
+  /** True ONLY when Supabase explicitly rejected the refresh token as revoked/invalid (not network timeout). */
+  permanentlyInvalid: boolean;
+}
+
+let refreshInFlight: Promise<RefreshTokenOutcome> | null = null;
+
+function isPermanentAuthRejection(err: unknown): boolean {
+  const msg = (err && typeof err === 'object' && 'message' in err ? String((err as { message?: unknown }).message) : String(err ?? '')).toLowerCase();
+  const status = err && typeof err === 'object' && 'status' in err ? Number((err as { status?: unknown }).status) : 0;
+  if (status === 400 || status === 401) {
+    if (
+      msg.includes('invalid refresh token') ||
+      msg.includes('refresh token not found') ||
+      msg.includes('invalid_grant') ||
+      msg.includes('already used') ||
+      msg.includes('session not found') ||
+      msg.includes('user not found')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
- * Deduplicated session refresh so concurrent requests never race against
- * Supabase refresh-token rotation and accidentally invalidate each other.
+ * Deduplicated, retry-resilient session refresh so concurrent requests or waking a
+ * closed PWA/mobile tab never lose a valid multi-week refresh token on a brief network blip.
  */
-export async function refreshAccessToken(): Promise<string | null> {
+export async function refreshAccessTokenDetailed(): Promise<RefreshTokenOutcome> {
   if (refreshInFlight) return refreshInFlight;
   const supabase = getSupabase();
-  if (!supabase) return null;
+  if (!supabase) return { token: null, permanentlyInvalid: false };
 
   refreshInFlight = (async () => {
-    try {
-      const { data, error } = await supabase.auth.refreshSession();
-      if (error || !data.session?.access_token) return null;
-      return data.session.access_token;
-    } catch {
-      return null;
-    } finally {
-      refreshInFlight = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const { data, error } = await supabase.auth.refreshSession();
+        if (!error && data.session?.access_token) {
+          return { token: data.session.access_token, permanentlyInvalid: false };
+        }
+        if (error && isPermanentAuthRejection(error)) {
+          return { token: null, permanentlyInvalid: true };
+        }
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 800));
+        }
+      } catch {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 800));
+        }
+      }
     }
-  })();
+    // Check if another tab already refreshed the session in storage while we retried
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.access_token) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (!data.session.expires_at || data.session.expires_at - nowSec > 10) {
+          return { token: data.session.access_token, permanentlyInvalid: false };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return { token: null, permanentlyInvalid: false };
+  })().finally(() => {
+    refreshInFlight = null;
+  });
 
   return refreshInFlight;
 }
 
+export async function refreshAccessToken(): Promise<string | null> {
+  const res = await refreshAccessTokenDetailed();
+  return res.token;
+}
+
 /**
  * Returns a fresh JWT access token. If the cached session token is expired
- * or within 60 seconds of expiry, refreshes it proactively before API calls.
+ * or within 90 seconds of expiry, refreshes it proactively before API calls.
  */
 export async function getAccessToken(): Promise<string | null> {
   const supabase = getSupabase();
@@ -137,9 +211,9 @@ export async function getAccessToken(): Promise<string | null> {
 
   const nowSec = Math.floor(Date.now() / 1000);
   const expiresAt = session.expires_at ?? 0;
-  if (expiresAt > 0 && expiresAt - nowSec <= 60) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) return refreshed;
+  if (expiresAt > 0 && expiresAt - nowSec <= 90) {
+    const { token } = await refreshAccessTokenDetailed();
+    if (token) return token;
   }
   return session.access_token;
 }
@@ -153,7 +227,7 @@ export async function clearLocalSession(): Promise<void> {
     // ignore signOut errors on dead sessions
   }
   if (typeof window !== 'undefined') {
-    try { window.localStorage.removeItem('ayuob.auth'); } catch { /* ignore */ }
-    try { window.sessionStorage.removeItem('ayuob.auth'); } catch { /* ignore */ }
+    try { window.localStorage.removeItem(AUTH_STORAGE_KEY); } catch { /* ignore */ }
+    try { window.sessionStorage.removeItem(AUTH_STORAGE_KEY); } catch { /* ignore */ }
   }
 }

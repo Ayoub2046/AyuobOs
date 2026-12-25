@@ -256,6 +256,23 @@ export const uiPreferencesSchema = z.object({
       protect_streaks: z.boolean().default(true),
     })
     .optional(),
+  active_focus_timer: z
+    .object({
+      status: z.enum(['idle', 'running', 'paused']),
+      preset: z.enum(['pomodoro', 'deep_work', 'sprint', 'short_break', 'long_break', 'custom']),
+      mode: z.enum(['focus', 'short_break', 'long_break', 'custom']),
+      total_seconds: z.number().int().min(60).max(14400),
+      paused_remaining_seconds: z.number().int().min(0).max(14400),
+      target_end_ms: z.number().nullable(),
+      started_at: z.string().max(60).nullable(),
+      project_id: z.string().max(80).nullable().optional(),
+      task_id: z.string().max(80).nullable().optional(),
+      label: z.string().max(160).nullable().optional(),
+      floating_hud: z.boolean().optional(),
+      updated_at: z.number().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 export const loginBackgroundUpdate = z.object({

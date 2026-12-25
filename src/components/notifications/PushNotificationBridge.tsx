@@ -113,10 +113,15 @@ export default function PushNotificationBridge() {
     }, 60 * 1000);
 
     const syncTimer = window.setInterval(maybeAutoSync, 5 * 60 * 1000);
+    let visSettleTimer: number | null = null;
     const onVisChange = () => {
       if (document.visibilityState === 'visible') {
-        void triggerMissingWorkCheck();
-        maybeAutoSync();
+        // Let Supabase finish any token wake-up cleanly before firing background checks
+        if (visSettleTimer) window.clearTimeout(visSettleTimer);
+        visSettleTimer = window.setTimeout(() => {
+          void triggerMissingWorkCheck();
+          maybeAutoSync();
+        }, 1800);
       }
     };
     document.addEventListener('visibilitychange', onVisChange);
@@ -179,6 +184,7 @@ export default function PushNotificationBridge() {
     return () => {
       active = false;
       window.clearTimeout(startupTimer);
+      if (visSettleTimer) window.clearTimeout(visSettleTimer);
       window.clearInterval(missingWorkTimer);
       window.clearInterval(syncTimer);
       document.removeEventListener('visibilitychange', onVisChange);
