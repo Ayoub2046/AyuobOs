@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
 import { useToast } from '../ui/Toast';
 import LoadingSkeleton from '../ui/LoadingSkeleton';
+import RestDaysModal from '../tasks/RestDaysModal';
+import {
+  computeStreakWithRestProtection,
+  formatWeeklyRestSummary,
+  getRestDayReason,
+  isRestDay,
+  normalizeRestDaysConfig,
+} from '../../services/restDays';
 
 interface HabitTracker {
   id: string;
@@ -37,22 +46,14 @@ function getMonthKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function computeStreak(trackerId: string, checkedSet: Set<string>, referenceDate: string): number {
-  let streak = 0;
-  const cursor = new Date(`${referenceDate}T12:00:00`);
-  if (!checkedSet.has(`${trackerId}:${localIsoDate(cursor)}`)) {
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  for (let i = 0; i < 62; i += 1) {
-    if (!checkedSet.has(`${trackerId}:${localIsoDate(cursor)}`)) break;
-    streak += 1;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return streak;
-}
-
 export default function DashboardDailyTracker() {
+  const { settings } = useAuth();
   const toast = useToast();
+  const restConfig = useMemo(
+    () => normalizeRestDaysConfig(settings?.ui_preferences?.rest_days_config),
+    [settings?.ui_preferences?.rest_days_config],
+  );
+  const [restModalOpen, setRestModalOpen] = useState(false);
   const [trackers, setTrackers] = useState<HabitTracker[]>([]);
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
@@ -61,6 +62,8 @@ export default function DashboardDailyTracker() {
   const todayIso = useMemo(() => localIsoDate(today), [today]);
   const todayDow = today.getDay();
   const currentMonthKey = useMemo(() => getMonthKey(today), [today]);
+  const todayIsRest = useMemo(() => isRestDay(todayIso, restConfig), [todayIso, restConfig]);
+  const todayRestReason = useMemo(() => getRestDayReason(todayIso, restConfig), [todayIso, restConfig]);
 
   // Last 7 days ending today (so Today is always the prominent right-most active day!)
   const last7Days = useMemo(() => {
@@ -142,13 +145,13 @@ export default function DashboardDailyTracker() {
     let bestStreak = 0;
 
     for (const t of trackers) {
-      if (t.assigned_days.includes(todayDow)) {
+      if (!todayIsRest && t.assigned_days.includes(todayDow)) {
         scheduledToday += 1;
         if (checkedKeys.has(`${t.id}:${todayIso}`)) doneToday += 1;
       } else if (checkedKeys.has(`${t.id}:${todayIso}`)) {
         doneToday += 1;
       }
-      const st = computeStreak(t.id, checkedKeys, todayIso);
+      const st = computeStreakWithRestProtection(t.id, checkedKeys, todayIso, restConfig);
       if (st > bestStreak) bestStreak = st;
     }
 
@@ -158,10 +161,12 @@ export default function DashboardDailyTracker() {
     }
 
     const denom = Math.max(scheduledToday, doneToday, trackers.length ? 1 : 0);
-    const todayPct = denom > 0 ? Math.min(100, Math.round((doneToday / denom) * 100)) : 0;
+    const todayPct = todayIsRest ? 100 : denom > 0 ? Math.min(100, Math.round((doneToday / denom) * 100)) : 0;
 
     let motivation = 'Check off your daily projects & lessons to build unstoppable consistency.';
-    if (trackers.length > 0) {
+    if (todayIsRest) {
+      motivation = `${todayRestReason || 'Rest & Recharge Day'} — your streaks are protected. Recharge guilt-free or log optional bonus wins!`;
+    } else if (trackers.length > 0) {
       if (todayPct >= 100) motivation = 'All scheduled check-ins done today — incredible discipline!';
       else if (todayPct >= 50) motivation = 'Strong momentum today — finish the rest to lock in your streak!';
       else if (doneToday > 0) motivation = 'Great start today — keep checking off your daily work!';
@@ -169,7 +174,7 @@ export default function DashboardDailyTracker() {
     }
 
     return { scheduledToday, doneToday, totalThisMonth, bestStreak, todayPct, motivation };
-  }, [trackers, checkedKeys, todayDow, todayIso, currentMonthKey]);
+  }, [trackers, checkedKeys, todayDow, todayIso, currentMonthKey, todayIsRest, todayRestReason, restConfig]);
 
   const monthCheckCountFor = (trackerId: string) => {
     let count = 0;
@@ -202,11 +207,30 @@ export default function DashboardDailyTracker() {
         </div>
 
         <div className="d-flex flex-wrap align-items-center gap-2">
+          <button
+            type="button"
+            className={`proj-meta-pill border-0 ${todayIsRest ? '' : ''}`}
+            style={{
+              background: todayIsRest ? '#6366f1' : 'rgba(99, 102, 241, 0.14)',
+              color: todayIsRest ? '#ffffff' : '#4f46e5',
+              fontSize: '0.73rem',
+              cursor: 'pointer',
+            }}
+            onClick={() => setRestModalOpen(true)}
+            title="Manage weekly & custom Rest Days (streaks protected)"
+          >
+            <i className="bi bi-moon-stars-fill" />
+            {todayIsRest
+              ? 'Rest Day · Protected'
+              : restConfig.weekly_days.length > 0
+                ? `Rest: ${formatWeeklyRestSummary(restConfig)}`
+                : 'Set Rest Days'}
+          </button>
           {trackers.length > 0 && (
             <>
               <span className="proj-meta-pill" style={{ background: '#dcfce7', color: '#15803d', fontSize: '0.74rem' }}>
                 <i className="bi bi-check-circle-fill" />
-                {stats.doneToday}/{Math.max(stats.scheduledToday, stats.doneToday)} Today
+                {todayIsRest ? `${stats.doneToday} Bonus Today` : `${stats.doneToday}/${Math.max(stats.scheduledToday, stats.doneToday)} Today`}
               </span>
               {stats.bestStreak > 0 && (
                 <span className="proj-meta-pill" style={{ background: '#ffedd5', color: '#c2410c', fontSize: '0.74rem' }}>
@@ -255,7 +279,7 @@ export default function DashboardDailyTracker() {
             {shownTrackers.map((t) => {
               const monthCount = monthCheckCountFor(t.id);
               const pct = Math.min(100, Math.round((monthCount / Math.max(1, t.monthly_target)) * 100));
-              const streak = computeStreak(t.id, checkedKeys, todayIso);
+              const streak = computeStreakWithRestProtection(t.id, checkedKeys, todayIso, restConfig);
               const doneToday = checkedKeys.has(`${t.id}:${todayIso}`);
               const href = t.project_id ? `/projects/${t.project_id}` : t.item_type === 'lesson' ? '/learning' : '/tracker';
               const typeChip =
@@ -295,20 +319,21 @@ export default function DashboardDailyTracker() {
                   <div className="habit-mobile-7grid mb-2">
                     {last7Days.map((d) => {
                       const checked = checkedKeys.has(`${t.id}:${d.date}`);
-                      const isScheduled = t.assigned_days.includes(d.dow);
+                      const rest = isRestDay(d.date, restConfig);
+                      const isScheduled = !rest && t.assigned_days.includes(d.dow);
                       return (
-                        <div key={d.date} className={`habit-mobile-day-tile ${d.isToday ? 'is-today' : ''}`}>
-                          <span className="habit-mobile-day-dow">{d.isToday ? 'NOW' : DOW_SHORT[d.dow].slice(0, 2)}</span>
+                        <div key={d.date} className={`habit-mobile-day-tile ${d.isToday ? 'is-today' : ''} ${rest ? 'is-rest-day' : ''}`}>
+                          <span className="habit-mobile-day-dow">{rest ? '🌙' : d.isToday ? 'NOW' : DOW_SHORT[d.dow].slice(0, 2)}</span>
                           <span className="habit-mobile-day-num">{d.dayNum}</span>
                           <button
                             type="button"
-                            className={`habit-mobile-check ${checked ? 'is-checked' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
+                            className={`habit-mobile-check ${checked ? 'is-checked' : rest ? 'is-rest-cell' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
                             style={checked ? { background: t.color, borderColor: t.color } : undefined}
                             aria-pressed={checked}
-                            aria-label={`${t.title} on ${d.date}`}
+                            aria-label={`${t.title} on ${d.date}${rest ? ' (Rest Day)' : ''}`}
                             onClick={() => void toggleDay(t, d.date)}
                           >
-                            {checked && <i className="bi bi-check-lg" />}
+                            {checked ? <i className="bi bi-check-lg" /> : rest ? <i className="bi bi-moon-stars-fill" style={{ fontSize: '0.65rem' }} /> : null}
                           </button>
                         </div>
                       );
@@ -339,14 +364,22 @@ export default function DashboardDailyTracker() {
               <thead>
                 <tr>
                   <th style={{ minWidth: 190 }}>Project / Lesson</th>
-                  {last7Days.map((d) => (
-                    <th key={d.date} className={`text-center ${d.isToday ? 'is-today-col' : ''}`} style={{ width: 46 }}>
-                      <div style={{ fontSize: '0.62rem', color: d.isToday ? '#15803d' : 'var(--ayuob-muted)', fontWeight: 700 }}>
-                        {d.isToday ? 'TODAY' : DOW_SHORT[d.dow]}
-                      </div>
-                      <div style={{ fontSize: '0.75rem', fontWeight: 800 }}>{d.dayNum}</div>
-                    </th>
-                  ))}
+                  {last7Days.map((d) => {
+                    const rest = isRestDay(d.date, restConfig);
+                    return (
+                      <th
+                        key={d.date}
+                        className={`text-center ${d.isToday ? 'is-today-col' : ''} ${rest ? 'is-rest-day' : ''}`}
+                        style={{ width: 46 }}
+                        title={rest ? getRestDayReason(d.date, restConfig) || 'Rest Day' : d.date}
+                      >
+                        <div style={{ fontSize: '0.62rem', color: rest ? '#6366f1' : d.isToday ? '#15803d' : 'var(--ayuob-muted)', fontWeight: 700 }}>
+                          {rest ? '🌙 REST' : d.isToday ? 'TODAY' : DOW_SHORT[d.dow]}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 800 }}>{d.dayNum}</div>
+                      </th>
+                    );
+                  })}
                   <th className="text-end" style={{ minWidth: 112 }}>Month Goal</th>
                 </tr>
               </thead>
@@ -354,7 +387,7 @@ export default function DashboardDailyTracker() {
                 {shownTrackers.map((t) => {
                   const monthCount = monthCheckCountFor(t.id);
                   const pct = Math.min(100, Math.round((monthCount / Math.max(1, t.monthly_target)) * 100));
-                  const streak = computeStreak(t.id, checkedKeys, todayIso);
+                  const streak = computeStreakWithRestProtection(t.id, checkedKeys, todayIso, restConfig);
                   const href = t.project_id ? `/projects/${t.project_id}` : t.item_type === 'lesson' ? '/learning' : '/tracker';
                   const typeChip =
                     t.item_type === 'project'
@@ -382,19 +415,20 @@ export default function DashboardDailyTracker() {
 
                       {last7Days.map((d) => {
                         const checked = checkedKeys.has(`${t.id}:${d.date}`);
-                        const isScheduled = t.assigned_days.includes(d.dow);
+                        const rest = isRestDay(d.date, restConfig);
+                        const isScheduled = !rest && t.assigned_days.includes(d.dow);
                         return (
-                          <td key={d.date} className={`text-center ${d.isToday ? 'is-today-col' : ''}`}>
+                          <td key={d.date} className={`text-center ${d.isToday ? 'is-today-col' : ''} ${rest ? 'is-rest-day' : ''}`}>
                             <button
                               type="button"
-                              className={`habit-cell-btn ${d.isToday ? 'is-today-btn' : ''} ${checked ? 'is-checked' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
+                              className={`habit-cell-btn ${d.isToday ? 'is-today-btn' : ''} ${checked ? 'is-checked' : rest ? 'is-rest-cell' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
                               style={checked ? { background: t.color, borderColor: t.color } : undefined}
                               aria-pressed={checked}
-                              aria-label={`${t.title} on ${d.date}`}
-                              title={`${t.title} · ${d.isToday ? 'Today' : d.date}`}
+                              aria-label={`${t.title} on ${d.date}${rest ? ' (Rest Day)' : ''}`}
+                              title={`${t.title} · ${d.isToday ? 'Today' : d.date}${rest ? ' (Rest Day — Streak Protected)' : ''}`}
                               onClick={() => void toggleDay(t, d.date)}
                             >
-                              {checked && <i className="bi bi-check-lg" />}
+                              {checked ? <i className="bi bi-check-lg" /> : rest ? <i className="bi bi-moon-stars-fill" style={{ fontSize: '0.62rem' }} /> : null}
                             </button>
                           </td>
                         );
@@ -445,6 +479,8 @@ export default function DashboardDailyTracker() {
           </div>
         </>
       )}
+
+      <RestDaysModal open={restModalOpen} onClose={() => setRestModalOpen(false)} />
     </div>
   );
 }

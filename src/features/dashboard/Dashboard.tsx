@@ -9,8 +9,16 @@ import UserAvatar from '../../components/ui/UserAvatar';
 import ProjectThumb from '../../components/projects/ProjectThumb';
 import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
 import QuickCycleTaskModal from '../../components/tracker/QuickCycleTaskModal';
+import RestDaysModal from '../../components/tasks/RestDaysModal';
+import SmartDayPlannerModal from '../../components/tasks/SmartDayPlannerModal';
+import {
+  computeStreakWithRestProtection,
+  getNextWorkdayIso,
+  getRestDayReason,
+  isRestDay,
+  normalizeRestDaysConfig,
+} from '../../services/restDays';
 import ImportButton from '../../components/import/ImportButton';
-import { downloadExcelTemplate } from '../import/excelUtils';
 import { MultiLineChart, DoughnutChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
 import type { ActivityLog, AppNotification, CalendarEvent, Goal, Project, Task } from '../../types';
@@ -44,20 +52,6 @@ interface DailyCycleLog {
   tracker_id: string;
   log_date: string;
   completed: boolean;
-}
-
-function computeCycleStreak(trackerId: string, checkedSet: Set<string>, referenceDate: string): number {
-  let streak = 0;
-  const cursor = new Date(`${referenceDate}T12:00:00`);
-  if (!checkedSet.has(`${trackerId}:${localDateKey(cursor)}`)) {
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  for (let i = 0; i < 62; i += 1) {
-    if (!checkedSet.has(`${trackerId}:${localDateKey(cursor)}`)) break;
-    streak += 1;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return streak;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -212,12 +206,19 @@ export default function Dashboard() {
 }
 
 function TechDashboard() {
-  const { profile } = useAuth();
+  const { profile, settings } = useAuth();
   const toast = useToast();
+  const restConfig = useMemo(
+    () => normalizeRestDaysConfig(settings?.ui_preferences?.rest_days_config),
+    [settings?.ui_preferences?.rest_days_config],
+  );
   const [now, setNow] = useState<Date | null>(null);
   const [windowDays, setWindowDays] = useState(7);
   const [taskTab, setTaskTab] = useState<'today' | 'cycles' | 'overdue' | 'done'>('today');
   const [cycleModalOpen, setCycleModalOpen] = useState(false);
+  const [restModalOpen, setRestModalOpen] = useState(false);
+  const [plannerModalOpen, setPlannerModalOpen] = useState(false);
+  const [shiftingRestTasks, setShiftingRestTasks] = useState(false);
   const [cycleTrackers, setCycleTrackers] = useState<DailyCycleTracker[]>([]);
   const [cycleChecked, setCycleChecked] = useState<Set<string>>(() => new Set());
   const taskListRef = useRef<HTMLDivElement | null>(null);
@@ -249,6 +250,29 @@ function TechDashboard() {
   const today = localDateKey(new Date());
   const todayDow = new Date().getDay();
   const currentMonthKey = today.slice(0, 7);
+  const todayIsRest = useMemo(() => isRestDay(today, restConfig), [today, restConfig]);
+  const todayRestReason = useMemo(() => getRestDayReason(today, restConfig), [today, restConfig]);
+  const nextWorkdayIso = useMemo(() => getNextWorkdayIso(today, restConfig, true), [today, restConfig]);
+
+  async function shiftTodayTasksToNextWorkday() {
+    const dueToday = tasks.items.filter(
+      (t) => t.due_date && t.due_date.slice(0, 10) === today && !['Completed', 'Cancelled'].includes(t.status),
+    );
+    if (dueToday.length === 0) {
+      toast.info('No tasks due today to move');
+      return;
+    }
+    try {
+      setShiftingRestTasks(true);
+      await Promise.all(dueToday.map((t) => api.patch(`/api/tasks/${t.id}`, { due_date: nextWorkdayIso })));
+      toast.success(`Moved ${dueToday.length} task${dueToday.length === 1 ? '' : 's'} to ${nextWorkdayIso}`, 'Enjoy your Rest Day!');
+      await Promise.all([tasks.reload(), summary.reload()]);
+    } catch (err) {
+      toast.error('Could not shift tasks', err instanceof Error ? err.message : undefined);
+    } finally {
+      setShiftingRestTasks(false);
+    }
+  }
 
   const loadCycleTrackers = useCallback(async () => {
     try {
@@ -335,12 +359,12 @@ function TechDashboard() {
       .map((tr) => ({
         ...tr,
         doneToday: cycleChecked.has(`${tr.id}:${today}`),
-        streak: computeCycleStreak(tr.id, cycleChecked, today),
+        streak: computeStreakWithRestProtection(tr.id, cycleChecked, today, restConfig),
       }));
     const unchecked = scheduled.filter((c) => !c.doneToday);
     const completed = scheduled.filter((c) => c.doneToday);
     return { all: scheduled, unchecked, completed };
-  }, [cycleTrackers, cycleChecked, todayDow, today]);
+  }, [cycleTrackers, cycleChecked, todayDow, today, restConfig]);
 
   const visibleCycleUnchecked = useMemo(() => {
     if (taskTab === 'overdue' || taskTab === 'done') return [];
@@ -581,25 +605,57 @@ function TechDashboard() {
           <div className="dash-card h-100 d-flex flex-column">
             <div className="dash-card-head mb-2">
               <h3 className="dash-card-title"><i className="bi bi-check-circle-fill text-success" />Today&apos;s Tasks</h3>
-              <div className="d-flex align-items-center gap-2">
+              <div className="d-flex align-items-center gap-1 flex-wrap">
                 <button
                   type="button"
-                  className="btn btn-sm btn-outline-secondary py-0 px-2 rounded-pill d-inline-flex align-items-center gap-1"
-                  style={{ fontSize: '0.7rem', height: 26 }}
-                  title="Download Today’s Tasks Excel template"
-                  onClick={() => {
-                    void downloadExcelTemplate('tasks', 'tech').then(
-                      () => toast.success('Tasks template downloaded', 'Pre-filled with today’s date & instructions.'),
-                      (err) => toast.error('Could not download template', err instanceof Error ? err.message : undefined),
-                    );
-                  }}
+                  className="btn btn-sm py-0 px-2 rounded-pill d-inline-flex align-items-center gap-1 fw-semibold"
+                  style={{ fontSize: '0.68rem', height: 24, background: 'rgba(151, 248, 39, 0.22)', color: '#14532d', border: '1px solid rgba(151, 248, 39, 0.55)' }}
+                  title="Auto-plan your day, prevent overload & timeblock tasks to Calendar"
+                  onClick={() => setPlannerModalOpen(true)}
                 >
-                  <i className="bi bi-file-earmark-arrow-down text-success" />
-                  <span className="d-none d-sm-inline">Template</span>
+                  <i className="bi bi-lightning-charge-fill" />
+                  <span>Plan</span>
                 </button>
-                <a className="dash-link" href="/tasks">View all →</a>
+                <button
+                  type="button"
+                  className="btn btn-sm py-0 px-2 rounded-pill d-inline-flex align-items-center gap-1 fw-semibold"
+                  style={{
+                    fontSize: '0.68rem',
+                    height: 24,
+                    background: todayIsRest ? '#6366f1' : 'rgba(99, 102, 241, 0.14)',
+                    color: todayIsRest ? '#fff' : '#4f46e5',
+                    border: 'none',
+                  }}
+                  title="Manage weekly & custom Rest Days"
+                  onClick={() => setRestModalOpen(true)}
+                >
+                  <i className="bi bi-moon-stars-fill" />
+                  <span>{todayIsRest ? 'Rest On' : 'Rest'}</span>
+                </button>
+                <a className="dash-link ms-1" href="/tasks">View all →</a>
               </div>
             </div>
+
+            {todayIsRest && (
+              <div
+                className="rounded-3 p-2 px-3 mb-2 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                style={{ background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.32)' }}
+              >
+                <div style={{ fontSize: '0.72rem', color: '#4338ca' }}>
+                  <i className="bi bi-moon-stars-fill me-1" />
+                  <strong>Rest Day</strong> ({todayRestReason}) · Streaks protected
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-link p-0 text-decoration-none fw-bold"
+                  style={{ fontSize: '0.7rem', color: '#4f46e5' }}
+                  disabled={shiftingRestTasks}
+                  onClick={() => void shiftTodayTasksToNextWorkday()}
+                >
+                  {shiftingRestTasks ? 'Moving…' : `Move today → ${nextWorkdayIso.slice(5)}`}
+                </button>
+              </div>
+            )}
 
             {/* Quick Tabs: Remaining (Cycles + Tasks unchecked first, checked pushed down) / Daily Cycles / Overdue / Done Today */}
             {!tasks.loading && !tasks.error && (
@@ -1036,6 +1092,16 @@ function TechDashboard() {
           </div>
         </div>
       </div>
+
+      <RestDaysModal open={restModalOpen} onClose={() => setRestModalOpen(false)} />
+      <SmartDayPlannerModal
+        open={plannerModalOpen}
+        onClose={() => setPlannerModalOpen(false)}
+        tasks={tasks.items}
+        events={events.items}
+        onApplied={() => void Promise.all([tasks.reload(), events.reload(), summary.reload()])}
+        onOpenRestModal={() => setRestModalOpen(true)}
+      />
     </div>
   );
 }

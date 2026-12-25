@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../../hooks/useAuth';
 import { useApiData, useApiList, useMutation } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import { bulkDeleteItems } from '../../services/bulkDelete';
@@ -11,6 +12,16 @@ import PastelStatCard from '../../components/ui/PastelStatCard';
 import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import KanbanBoard from '../../components/tasks/KanbanBoard';
 import TaskCard from '../../components/tasks/TaskCard';
+import RestDaysModal from '../../components/tasks/RestDaysModal';
+import SmartDayPlannerModal from '../../components/tasks/SmartDayPlannerModal';
+import {
+  getNextRestDayInfo,
+  getNextWorkdayIso,
+  getRestDayReason,
+  isRestDay,
+  normalizeRestDaysConfig,
+} from '../../services/restDays';
+import { buildSmartDayPlan } from '../../services/smartPlanner';
 import TaskForm from './TaskForm';
 import { DoughnutChart, MultiLineChart } from '../../components/charts';
 import { useToast } from '../../components/ui/Toast';
@@ -28,6 +39,10 @@ interface TasksPageProps {
   setView?: (view: TaskView) => void;
   createOpen?: boolean;
   setCreateOpen?: (open: boolean) => void;
+  restOpen?: boolean;
+  setRestOpen?: (open: boolean) => void;
+  plannerOpen?: boolean;
+  setPlannerOpen?: (open: boolean) => void;
 }
 
 function dayKeys(count: number): string[] {
@@ -50,7 +65,16 @@ export default function TasksPage({
   setView: controlledSetView,
   createOpen: controlledCreateOpen,
   setCreateOpen: controlledSetCreateOpen,
+  restOpen: controlledRestOpen,
+  setRestOpen: controlledSetRestOpen,
+  plannerOpen: controlledPlannerOpen,
+  setPlannerOpen: controlledSetPlannerOpen,
 }: TasksPageProps) {
+  const { settings } = useAuth();
+  const restConfig = useMemo(
+    () => normalizeRestDaysConfig(settings?.ui_preferences?.rest_days_config),
+    [settings?.ui_preferences?.rest_days_config],
+  );
   const tasks = useApiList<Task>('/api/tasks', { page_size: 300, sort: 'created_at', dir: 'desc' });
   const projects = useApiList<Project>('/api/projects', { page_size: 200 });
   const focus = useApiData<FocusStats>('/api/focus/stats');
@@ -75,6 +99,9 @@ export default function TasksPage({
   const [projectId, setProjectId] = useState('');
   const [internalView, setInternalView] = useState<TaskView>('kanban');
   const [internalCreateOpen, setInternalCreateOpen] = useState(false);
+  const [internalRestOpen, setInternalRestOpen] = useState(false);
+  const [internalPlannerOpen, setInternalPlannerOpen] = useState(false);
+  const [shiftingRest, setShiftingRest] = useState(false);
   const [defaultStatus, setDefaultStatus] = useState<TaskStatus>('To Do');
   const [statRange, setStatRange] = useState<7 | 30 | 90>(7);
   const [busy, setBusy] = useState(false);
@@ -87,6 +114,39 @@ export default function TasksPage({
   const setView = controlledSetView ?? setInternalView;
   const createOpen = controlledCreateOpen ?? internalCreateOpen;
   const setCreateOpen = controlledSetCreateOpen ?? setInternalCreateOpen;
+  const restOpen = controlledRestOpen ?? internalRestOpen;
+  const setRestOpen = controlledSetRestOpen ?? setInternalRestOpen;
+  const plannerOpen = controlledPlannerOpen ?? internalPlannerOpen;
+  const setPlannerOpen = controlledSetPlannerOpen ?? setInternalPlannerOpen;
+
+  const todayIsRest = useMemo(() => isRestDay(today, restConfig), [today, restConfig]);
+  const todayRestReason = useMemo(() => getRestDayReason(today, restConfig), [today, restConfig]);
+  const nextRestInfo = useMemo(() => getNextRestDayInfo(today, restConfig), [today, restConfig]);
+  const nextWorkday = useMemo(() => getNextWorkdayIso(today, restConfig, true), [today, restConfig]);
+  const smartPreview = useMemo(
+    () => buildSmartDayPlan(tasks.items, events.items, today, Number(settings?.daily_goal_minutes) || 180, 9, restConfig),
+    [tasks.items, events.items, today, settings?.daily_goal_minutes, restConfig],
+  );
+
+  async function shiftTodayDueTasksToNextWorkday() {
+    const dueToday = tasks.items.filter(
+      (t) => t.due_date && t.due_date.slice(0, 10) === today && !['Completed', 'Cancelled'].includes(t.status),
+    );
+    if (dueToday.length === 0) {
+      toast.info('No open tasks due today');
+      return;
+    }
+    try {
+      setShiftingRest(true);
+      await Promise.all(dueToday.map((t) => api.patch(`/api/tasks/${t.id}`, { due_date: nextWorkday })));
+      toast.success(`Moved ${dueToday.length} task${dueToday.length === 1 ? '' : 's'} to ${nextWorkday}`, 'Enjoy your Rest & Recharge Day!');
+      await tasks.reload();
+    } catch (err) {
+      toast.error('Could not move tasks', err instanceof Error ? err.message : undefined);
+    } finally {
+      setShiftingRest(false);
+    }
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -298,6 +358,101 @@ export default function TasksPage({
           />
         </div>
       </div>
+
+      {/* Rest & Recharge Day Active Banner */}
+      {todayIsRest && (
+        <div className="rest-day-banner mb-3">
+          <div className="d-flex align-items-center gap-3 min-w-0">
+            <span className="rest-day-banner-ico" aria-hidden="true">
+              <i className="bi bi-moon-stars-fill" />
+            </span>
+            <div className="min-w-0">
+              <div className="fw-bold small">Rest &amp; Recharge Day — {todayRestReason}</div>
+              <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
+                Streaks are protected and missing-work push reminders are paused.
+                {smartPreview.todayDueTasks.length > 0
+                  ? ` You have ${smartPreview.todayDueTasks.length} task${smartPreview.todayDueTasks.length === 1 ? '' : 's'} due today — shift them cleanly to ${nextWorkday}.`
+                  : ' Zero tasks due today — recharge guilt-free!'}
+              </div>
+            </div>
+          </div>
+          <div className="d-flex flex-wrap gap-2 flex-shrink-0">
+            {smartPreview.todayDueTasks.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm btn-accent rounded-pill px-3 fw-bold"
+                disabled={shiftingRest}
+                onClick={() => void shiftTodayDueTasksToNextWorkday()}
+              >
+                <i className="bi bi-fast-forward-fill me-1" />
+                {shiftingRest ? 'Moving…' : `Move Today → ${nextWorkday.slice(5)}`}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold"
+              onClick={() => setRestOpen(true)}
+            >
+              Manage Rest Days
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Smart Day Readiness & Burnout Guard Bar */}
+      {!tasks.loading && tasks.items.length > 0 && (
+        <div className="smart-command-strip mb-3">
+          <div className="d-flex flex-wrap align-items-center gap-2 min-w-0">
+            <span className="badge rounded-pill fw-bold" style={{ background: '#97f827', color: '#08172b', fontSize: '0.68rem' }}>
+              <i className="bi bi-lightning-charge-fill me-1" />SMART PLANNER
+            </span>
+            {smartPreview.mit ? (
+              <span className="small text-truncate" style={{ maxWidth: 420 }}>
+                <strong>#1 Focus:</strong> {smartPreview.mit.task.title}{' '}
+                <span className="text-muted-ayuob">({smartPreview.mit.estimatedMinutes}m)</span>
+              </span>
+            ) : (
+              <span className="small text-success fw-semibold">All tasks complete!</span>
+            )}
+            {nextRestInfo && !todayIsRest && (
+              <span className="badge rounded-pill d-none d-lg-inline-flex align-items-center gap-1" style={{ background: 'rgba(99, 102, 241, 0.14)', color: '#4f46e5', fontSize: '0.68rem' }}>
+                <i className="bi bi-moon-stars-fill" />
+                Next Rest: {nextRestInfo.label}
+              </span>
+            )}
+          </div>
+          <div className="d-flex flex-wrap align-items-center gap-2 flex-shrink-0">
+            {smartPreview.overdueTasks.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-danger rounded-pill px-3 py-1 fw-semibold"
+                style={{ fontSize: '0.73rem' }}
+                onClick={() => setPlannerOpen(true)}
+              >
+                <i className="bi bi-arrow-repeat me-1" />
+                Rescue {smartPreview.overdueTasks.length} Overdue
+              </button>
+            )}
+            {smartPreview.mit && (
+              <a
+                href={`/focus?task=${smartPreview.mit.task.id}`}
+                className="btn btn-sm btn-outline-secondary rounded-pill px-3 py-1 fw-semibold text-decoration-none"
+                style={{ fontSize: '0.73rem' }}
+              >
+                <i className="bi bi-stopwatch me-1" />Focus #1
+              </a>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-accent rounded-pill px-3 py-1 fw-bold"
+              style={{ fontSize: '0.73rem' }}
+              onClick={() => setPlannerOpen(true)}
+            >
+              <i className="bi bi-calendar2-check-fill me-1" />Auto-Plan Day
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main 2-column Workspace */}
       <div className="row g-3 align-items-start">
@@ -586,17 +741,19 @@ export default function TasksPage({
                 <div key={d} className="mini-cal-dow">{d}</div>
               ))}
               {miniCells.map((d) => {
-                const key = d.toISOString().slice(0, 10);
+                const key = localKey(d);
                 const muted = d.getMonth() !== calMonth.getMonth();
                 const isToday = key === today;
                 const isSel = key === selectedDay && !isToday;
                 const hasEv = Boolean(eventsByDay[key]?.length || tasksByDue[key]?.length);
+                const rest = isRestDay(key, restConfig);
                 return (
                   <button
                     key={key}
                     type="button"
                     onClick={() => setSelectedDay(key)}
-                    className={`mini-cal-day ${muted ? 'muted' : ''} ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''} ${hasEv ? 'has-event' : ''}`}
+                    title={rest ? `${key} · ${getRestDayReason(key, restConfig)}` : key}
+                    className={`mini-cal-day ${muted ? 'muted' : ''} ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''} ${hasEv ? 'has-event' : ''} ${rest ? 'is-rest-day' : ''}`}
                   >
                     {d.getDate()}
                   </button>
@@ -605,6 +762,15 @@ export default function TasksPage({
             </div>
 
             <div className="border-top border-ayuob pt-2">
+              {isRestDay(selectedDay, restConfig) && (
+                <div
+                  className="rounded-3 px-2 py-1 mb-2 d-flex align-items-center gap-1 fw-semibold"
+                  style={{ background: 'rgba(99, 102, 241, 0.14)', color: '#4f46e5', fontSize: '0.7rem' }}
+                >
+                  <i className="bi bi-moon-stars-fill" />
+                  <span>{getRestDayReason(selectedDay, restConfig)}</span>
+                </div>
+              )}
               <div className="small fw-bold mb-2">
                 {selectedDay === today ? "Today's Events" : `Events · ${new Date(`${selectedDay}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}
               </div>
@@ -689,6 +855,16 @@ export default function TasksPage({
           onCancel={() => setCreateOpen(false)}
         />
       </Modal>
+
+      <RestDaysModal open={restOpen} onClose={() => setRestOpen(false)} />
+      <SmartDayPlannerModal
+        open={plannerOpen}
+        onClose={() => setPlannerOpen(false)}
+        tasks={tasks.items}
+        events={events.items}
+        onApplied={() => void Promise.all([tasks.reload(), events.reload()])}
+        onOpenRestModal={() => setRestOpen(true)}
+      />
     </>
   );
 }

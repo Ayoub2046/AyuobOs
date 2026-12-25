@@ -42,6 +42,13 @@ type UiPreferences = {
     created_at?: string;
   }>;
   completed_python_lessons?: string[];
+  rest_days_config?: {
+    weekly_days: number[];
+    custom_dates: string[];
+    date_notes?: Record<string, string>;
+    pause_reminders?: boolean;
+    protect_streaks?: boolean;
+  };
 };
 
 function formatSettingsRow(row: Record<string, unknown>) {

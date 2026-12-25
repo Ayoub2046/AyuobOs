@@ -6330,3 +6330,120 @@ button.proj-detail-kpi:hover {
   border-color: rgba(151, 248, 39, 0.55);
   font-weight: 600;
 }
+
+/* ============================================================================
+   AYUOB OS — Rest Days, Streak Protection & Smart Day Planner
+   ============================================================================ */
+.rest-day-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  background: linear-gradient(125deg, rgba(99, 102, 241, 0.13) 0%, rgba(139, 92, 246, 0.1) 60%, rgba(56, 189, 248, 0.08) 100%);
+  border: 1px solid rgba(99, 102, 241, 0.34);
+}
+.rest-day-banner-ico {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #6366f1;
+  color: #ffffff;
+  font-size: 1.15rem;
+  flex-shrink: 0;
+  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.3);
+}
+.proj-action-pill.is-rest-pill-active {
+  background: #6366f1 !important;
+  color: #ffffff !important;
+  border-color: #6366f1 !important;
+}
+.proj-action-pill.is-rest-pill-active i {
+  color: #ffffff !important;
+}
+
+.rest-dow-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 4px;
+  border-radius: 12px;
+  border: 1px solid var(--ayuob-border);
+  background: var(--ayuob-soft);
+  color: var(--ayuob-muted);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.rest-dow-pill:hover {
+  border-color: rgba(99, 102, 241, 0.6);
+  transform: translateY(-1px);
+}
+.rest-dow-pill.is-rest {
+  background: linear-gradient(135deg, #6366f1, #7c3aed);
+  border-color: #6366f1;
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(99, 102, 241, 0.28);
+}
+.rest-dow-name {
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+/* Rest Day shading inside Habit Tracker (Desktop Sheet + Dashboard 7-Day + Mobile Cards) */
+.habit-day-th.is-rest-day,
+.habit-day-td.is-rest-day,
+.dash-tracker-table th.is-rest-day,
+.dash-tracker-table td.is-rest-day {
+  background: rgba(99, 102, 241, 0.08) !important;
+}
+.habit-day-th.is-rest-day .habit-dow {
+  color: #6366f1;
+}
+.habit-cell-btn.is-rest-cell,
+.habit-mobile-check.is-rest-cell,
+.habit-mobile-month-cell.is-rest-cell {
+  background: rgba(99, 102, 241, 0.13);
+  border-color: rgba(99, 102, 241, 0.36);
+  color: #6366f1;
+}
+.habit-cell-btn.is-rest-cell:hover,
+.habit-mobile-check.is-rest-cell:hover,
+.habit-mobile-month-cell.is-rest-cell:hover {
+  background: rgba(99, 102, 241, 0.24);
+  border-color: #6366f1;
+}
+.habit-mobile-day-tile.is-rest-day {
+  background: rgba(99, 102, 241, 0.08);
+  border-radius: 10px;
+}
+
+/* Rest Day indicator inside Tasks Mini Calendar */
+.mini-cal-day.is-rest-day:not(.today):not(.selected) {
+  background: rgba(99, 102, 241, 0.14);
+  color: #4f46e5;
+  font-weight: 700;
+}
+[data-bs-theme='dark'] .mini-cal-day.is-rest-day:not(.today):not(.selected) {
+  color: #a5b4fc;
+}
+
+/* Smart Day Planner Executive Command Strip */
+.smart-command-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--ayuob-card);
+  border: 1px solid rgba(151, 248, 39, 0.4);
+  box-shadow: 0 6px 18px rgba(8, 23, 43, 0.05);
+}

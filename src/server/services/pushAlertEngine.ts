@@ -16,6 +16,7 @@ export interface MissingWorkItem {
 export interface MissingWorkSnapshot {
   date: string;
   timeZone: string;
+  isRestDay?: boolean;
   totalMissing: number;
   habits: MissingWorkItem[];
   tasks: MissingWorkItem[];
@@ -577,6 +578,8 @@ export async function getMissingWorkSnapshotForUser(userId: string): Promise<{
   snapshot: MissingWorkSnapshot;
   enabled: boolean;
   intervalMinutes: number;
+  isRestDayToday: boolean;
+  pauseOnRestDay: boolean;
 }> {
   const db = getAdmin();
   const { data: settingsRow } = await db
@@ -603,6 +606,17 @@ export async function getMissingWorkSnapshotForUser(userId: string): Promise<{
 
   const now = new Date();
   const { isoDate: todayIso, monthKey: todayMonth, dayOfWeek: todayDow } = getDatePartsInTimeZone(now, timeZone);
+
+  // Check user's configured Rest Days (weekly recurring + custom dates)
+  const rawRest = uiPrefs.rest_days_config && typeof uiPrefs.rest_days_config === 'object'
+    ? (uiPrefs.rest_days_config as Record<string, unknown>)
+    : null;
+  const restWeekly = Array.isArray(rawRest?.weekly_days) ? rawRest.weekly_days.map(Number) : [];
+  const restCustom = Array.isArray(rawRest?.custom_dates) ? rawRest.custom_dates.map(String) : [];
+  const isRestDayToday = restCustom.includes(todayIso) || restWeekly.includes(todayDow);
+  const pauseOnRestDay = isRestDayToday && rawRest?.pause_reminders !== false;
+  const protectStreaksToday = isRestDayToday && rawRest?.protect_streaks !== false;
+
   const plus2 = addDaysToIso(todayIso, 2);
   const startOfTodayApprox = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
   const next24hIso = new Date(now.getTime() + 18 * 60 * 60 * 1000).toISOString();
@@ -683,9 +697,9 @@ export async function getMissingWorkSnapshotForUser(userId: string): Promise<{
       : Promise.resolve({ data: [] }),
   ]);
 
-  // 1. Daily Habit Tracker unchecked today
+  // 1. Daily Habit Tracker unchecked today (skipped on protected Rest Days!)
   const habits: MissingWorkItem[] = [];
-  if (trackerData && trackerData.trackers.length > 0) {
+  if (!protectStreaksToday && trackerData && trackerData.trackers.length > 0) {
     const doneToday = new Set(
       trackerData.logs
         .filter((l) => l.completed && l.log_date === todayIso)
@@ -846,6 +860,7 @@ export async function getMissingWorkSnapshotForUser(userId: string): Promise<{
     snapshot: {
       date: todayIso,
       timeZone,
+      isRestDay: isRestDayToday,
       totalMissing,
       habits,
       tasks,
@@ -859,11 +874,15 @@ export async function getMissingWorkSnapshotForUser(userId: string): Promise<{
         loggedMinutes,
         remainingMinutes,
       },
-      summaryTitle,
-      summaryBody,
+      summaryTitle: isRestDayToday && totalMissing === 0 ? 'Rest & Recharge Day' : summaryTitle,
+      summaryBody: isRestDayToday
+        ? 'Rest Day active — streaks are protected and automatic push reminders are paused.'
+        : summaryBody,
     },
     enabled,
     intervalMinutes,
+    isRestDayToday,
+    pauseOnRestDay,
   };
 }
 
@@ -878,7 +897,7 @@ export async function dispatchMissingWorkReminderForUser(
   const db = getAdmin();
   const force = options.force === true;
 
-  const [{ snapshot, enabled, intervalMinutes }, lastRowRes, deviceRecords] = await Promise.all([
+  const [{ snapshot, enabled, intervalMinutes, pauseOnRestDay }, lastRowRes, deviceRecords] = await Promise.all([
     getMissingWorkSnapshotForUser(userId),
     db
       .from('notifications')
@@ -900,6 +919,26 @@ export async function dispatchMissingWorkReminderForUser(
   const tokens = deviceRecords.map((d) => d.token);
 
   const hasWorkMissing = snapshot.totalMissing > 0;
+
+  // Respect configured Rest Days so the user can genuinely recharge (unless manually triggered)
+  if (!force && pauseOnRestDay) {
+    return {
+      enabled,
+      intervalMinutes,
+      allCaughtUp: false,
+      skipped: true,
+      lastSentAt: latestRow?.created_at ?? null,
+      nextReminderInSeconds: Math.round(intervalMs / 1000),
+      snapshot,
+      push: {
+        adminConfigured: adminStatus.configured,
+        devices: tokens.length,
+        sent: 0,
+        failed: 0,
+        reason: 'Rest Day active — automatic reminders paused so you can recharge.',
+      },
+    };
+  }
 
   // Respect pause / disabled setting when not forced manually
   if (!force && (!enabled || intervalMinutes <= 0)) {

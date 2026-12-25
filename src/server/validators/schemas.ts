@@ -244,6 +244,18 @@ export const uiPreferencesSchema = z.object({
     .max(60)
     .optional(),
   completed_python_lessons: z.array(z.string().trim().max(80)).max(200).optional(),
+  rest_days_config: z
+    .object({
+      weekly_days: z.array(z.number().int().min(0).max(6)).max(7).default([]),
+      custom_dates: z
+        .array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format'))
+        .max(120)
+        .default([]),
+      date_notes: z.record(z.string().trim().max(120)).optional(),
+      pause_reminders: z.boolean().default(true),
+      protect_streaks: z.boolean().default(true),
+    })
+    .optional(),
 });
 
 export const loginBackgroundUpdate = z.object({

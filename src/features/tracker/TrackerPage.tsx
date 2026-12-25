@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { useApiList } from '../../hooks/useApi';
+import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
 import type { Course, LearningPath, Project } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
@@ -10,6 +11,14 @@ import Modal from '../../components/ui/Modal';
 import PastelStatCard from '../../components/ui/PastelStatCard';
 import BulkSelectBar, { useMultiSelect } from '../../components/ui/BulkSelectBar';
 import ImportButton from '../../components/import/ImportButton';
+import RestDaysModal from '../../components/tasks/RestDaysModal';
+import {
+  computeStreakWithRestProtection,
+  formatWeeklyRestSummary,
+  getRestDayReason,
+  isRestDay,
+  normalizeRestDaysConfig,
+} from '../../services/restDays';
 import { useToast } from '../../components/ui/Toast';
 
 type TrackerItemType = 'project' | 'lesson' | 'habit';
@@ -73,22 +82,6 @@ function formatAssignedSummary(days: number[]): string {
   return days.map((d) => DAY_LABELS[d]).join(', ');
 }
 
-function computeStreak(trackerId: string, checkedSet: Set<string>, referenceDate: string): number {
-  let streak = 0;
-  const cursor = new Date(`${referenceDate}T12:00:00`);
-  // If today isn't checked yet, check starting from yesterday so active streaks don't drop to 0 at 8 AM
-  if (!checkedSet.has(`${trackerId}:${localIsoDate(cursor)}`)) {
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  for (let i = 0; i < 62; i += 1) {
-    const key = `${trackerId}:${localIsoDate(cursor)}`;
-    if (!checkedSet.has(key)) break;
-    streak += 1;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return streak;
-}
-
 export default function TrackerPage() {
   return (
     <ProtectedRoute>
@@ -98,8 +91,17 @@ export default function TrackerPage() {
 }
 
 function TrackerPageContent() {
+  const { settings } = useAuth();
   const toast = useToast();
+  const restConfig = useMemo(
+    () => normalizeRestDaysConfig(settings?.ui_preferences?.rest_days_config),
+    [settings?.ui_preferences?.rest_days_config],
+  );
+  const [restModalOpen, setRestModalOpen] = useState(false);
   const todayIso = useMemo(() => localIsoDate(new Date()), []);
+  const todayIsRest = useMemo(() => isRestDay(todayIso, restConfig), [todayIso, restConfig]);
+  const todayRestReason = useMemo(() => getRestDayReason(todayIso, restConfig), [todayIso, restConfig]);
+  const restSummaryText = useMemo(() => formatWeeklyRestSummary(restConfig), [restConfig]);
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -235,20 +237,22 @@ function TrackerPageContent() {
 
     for (const t of trackers) {
       totalTarget += t.monthly_target;
-      if (t.assigned_days.includes(todayDow)) {
+      if (!todayIsRest && t.assigned_days.includes(todayDow)) {
         scheduledToday += 1;
         if (checkedKeys.has(`${t.id}:${todayIso}`)) doneToday += 1;
+      } else if (checkedKeys.has(`${t.id}:${todayIso}`)) {
+        doneToday += 1;
       }
       for (const day of monthDays) {
         if (checkedKeys.has(`${t.id}:${day.date}`)) totalChecks += 1;
       }
-      const st = computeStreak(t.id, checkedKeys, todayIso);
+      const st = computeStreakWithRestProtection(t.id, checkedKeys, todayIso, restConfig);
       if (st > bestStreak) bestStreak = st;
     }
 
     const monthlyPct = totalTarget > 0 ? Math.min(100, Math.round((totalChecks / totalTarget) * 100)) : 0;
     return { scheduledToday, doneToday, totalChecks, totalTarget, monthlyPct, bestStreak };
-  }, [trackers, checkedKeys, monthDays, todayIso]);
+  }, [trackers, checkedKeys, monthDays, todayIso, todayIsRest, restConfig]);
 
   function openNewModal(defaultType: TrackerItemType = 'project') {
     setEditingId(null);
@@ -528,6 +532,16 @@ function TrackerPageContent() {
             </button>
           </div>
 
+          <button
+            type="button"
+            className={`proj-action-pill ${todayIsRest ? 'is-rest-pill-active' : ''}`}
+            onClick={() => setRestModalOpen(true)}
+            title="Configure weekly & custom Rest Days (streaks protected)"
+          >
+            <i className="bi bi-moon-stars-fill" style={{ color: '#6366f1' }} />
+            <span>{todayIsRest ? 'Rest Day Today' : restConfig.weekly_days.length || restConfig.custom_dates.length ? `Rest: ${restSummaryText}` : 'Rest Days'}</span>
+          </button>
+
           <ImportButton
             entity="tracker"
             size="sm"
@@ -568,10 +582,10 @@ function TrackerPageContent() {
         <div className="col-6 col-xl-3">
           <PastelStatCard
             variant="green"
-            icon="bi-check2-square"
-            value={loading ? '…' : `${summary.doneToday}/${summary.scheduledToday}`}
-            label="Today's Check-ins"
-            badge={summary.scheduledToday > 0 && summary.doneToday >= summary.scheduledToday ? 'All done!' : 'Today'}
+            icon={todayIsRest ? 'bi-moon-stars-fill' : 'bi-check2-square'}
+            value={loading ? '…' : todayIsRest ? (summary.doneToday > 0 ? `+${summary.doneToday}` : 'Rest') : `${summary.doneToday}/${summary.scheduledToday}`}
+            label={todayIsRest ? 'Rest & Recharge Day' : "Today's Check-ins"}
+            badge={todayIsRest ? 'Streak Protected' : summary.scheduledToday > 0 && summary.doneToday >= summary.scheduledToday ? 'All done!' : 'Today'}
           />
         </div>
         <div className="col-6 col-xl-3">
@@ -595,6 +609,29 @@ function TrackerPageContent() {
       </div>
 
       <ErrorBanner error={error} onRetry={() => void loadMonth()} />
+
+      {todayIsRest && (
+        <div className="rest-day-banner mb-3">
+          <div className="d-flex align-items-center gap-3 min-w-0">
+            <span className="rest-day-banner-ico" aria-hidden="true">
+              <i className="bi bi-moon-stars-fill" />
+            </span>
+            <div className="min-w-0">
+              <div className="fw-bold small">Rest &amp; Recharge Mode Active — {todayRestReason}</div>
+              <div className="text-muted-ayuob" style={{ fontSize: '0.75rem' }}>
+                Your streaks are 100% protected today. Feel free to recharge — or check off any optional habit for a bonus win!
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold flex-shrink-0"
+            onClick={() => setRestModalOpen(true)}
+          >
+            Manage Rest Days
+          </button>
+        </div>
+      )}
 
       {/* Toolbar: Month Switcher + Type Filters + Search */}
       <div className="dash-card mb-3">
@@ -769,7 +806,7 @@ function TrackerPageContent() {
                   {visibleTrackers.map((t) => {
                     const doneCount = monthDays.reduce((acc, d) => acc + (checkedKeys.has(`${t.id}:${d.date}`) ? 1 : 0), 0);
                     const pct = Math.min(100, Math.round((doneCount / Math.max(1, t.monthly_target)) * 100));
-                    const streak = computeStreak(t.id, checkedKeys, todayIso);
+                    const streak = computeStreakWithRestProtection(t.id, checkedKeys, todayIso, restConfig);
                     const doneToday = checkedKeys.has(`${t.id}:${todayIso}`);
                     const isExpanded = Boolean(expandedMonthIds[t.id]);
                     const href = t.project_id ? `/projects/${t.project_id}` : t.item_type === 'lesson' ? '/learning' : null;
@@ -867,21 +904,23 @@ function TrackerPageContent() {
                           <div className="habit-mobile-7grid">
                             {activeMobileWeek.map((d) => {
                               const checked = checkedKeys.has(`${t.id}:${d.date}`);
-                              const isScheduled = t.assigned_days.includes(d.dow);
+                              const rest = isRestDay(d.date, restConfig);
+                              const isScheduled = !rest && t.assigned_days.includes(d.dow);
                               const isToday = d.date === todayIso;
                               return (
-                                <div key={d.date} className={`habit-mobile-day-tile ${isToday ? 'is-today' : ''}`}>
-                                  <span className="habit-mobile-day-dow">{DAY_SHORT[d.dow]}</span>
+                                <div key={d.date} className={`habit-mobile-day-tile ${isToday ? 'is-today' : ''} ${rest ? 'is-rest-day' : ''}`}>
+                                  <span className="habit-mobile-day-dow">{rest ? '🌙' : DAY_SHORT[d.dow]}</span>
                                   <span className="habit-mobile-day-num">{d.dayNum}</span>
                                   <button
                                     type="button"
-                                    className={`habit-mobile-check ${checked ? 'is-checked' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
+                                    className={`habit-mobile-check ${checked ? 'is-checked' : rest ? 'is-rest-cell' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
                                     style={checked ? { background: t.color, borderColor: t.color } : undefined}
                                     aria-pressed={checked}
-                                    aria-label={`${t.title} on ${d.date}`}
+                                    aria-label={`${t.title} on ${d.date}${rest ? ' (Rest Day)' : ''}`}
+                                    title={rest ? `Rest Day (${getRestDayReason(d.date, restConfig)}) — click for optional bonus` : `${t.title} · ${d.date}`}
                                     onClick={() => void toggleCell(t.id, d.date)}
                                   >
-                                    {checked && <i className="bi bi-check-lg" />}
+                                    {checked ? <i className="bi bi-check-lg" /> : rest ? <i className="bi bi-moon-stars-fill" style={{ fontSize: '0.68rem' }} /> : null}
                                   </button>
                                 </div>
                               );
@@ -900,19 +939,21 @@ function TrackerPageContent() {
                             ))}
                             {monthDays.map((d) => {
                               const checked = checkedKeys.has(`${t.id}:${d.date}`);
-                              const isScheduled = t.assigned_days.includes(d.dow);
+                              const rest = isRestDay(d.date, restConfig);
+                              const isScheduled = !rest && t.assigned_days.includes(d.dow);
                               const isToday = d.date === todayIso;
                               return (
                                 <button
                                   key={d.date}
                                   type="button"
-                                  className={`habit-mobile-month-cell ${checked ? 'is-checked' : isScheduled ? '' : 'is-optional'} ${isToday ? 'is-today' : ''}`}
+                                  className={`habit-mobile-month-cell ${checked ? 'is-checked' : rest ? 'is-rest-cell' : isScheduled ? '' : 'is-optional'} ${isToday ? 'is-today' : ''}`}
                                   style={checked ? { background: t.color, borderColor: t.color } : undefined}
                                   aria-pressed={checked}
+                                  title={rest ? `Rest Day · ${d.date}` : d.date}
                                   onClick={() => void toggleCell(t.id, d.date)}
                                 >
                                   <span>{d.dayNum}</span>
-                                  {checked && <i className="bi bi-check-lg" style={{ fontSize: '0.65rem', lineHeight: 1 }} />}
+                                  {checked ? <i className="bi bi-check-lg" style={{ fontSize: '0.65rem', lineHeight: 1 }} /> : rest ? <i className="bi bi-moon-fill" style={{ fontSize: '0.52rem', lineHeight: 1 }} /> : null}
                                 </button>
                               );
                             })}
@@ -956,9 +997,14 @@ function TrackerPageContent() {
                   </th>
                   {visibleDays.map((d) => {
                     const isToday = d.date === todayIso;
+                    const rest = isRestDay(d.date, restConfig);
                     return (
-                      <th key={d.date} className={`habit-day-th ${isToday ? 'is-today' : ''}`}>
-                        <div className="habit-dow">{DAY_SHORT[d.dow]}</div>
+                      <th
+                        key={d.date}
+                        className={`habit-day-th ${isToday ? 'is-today' : ''} ${rest ? 'is-rest-day' : ''}`}
+                        title={rest ? getRestDayReason(d.date, restConfig) || 'Rest Day' : d.date}
+                      >
+                        <div className="habit-dow">{rest ? '🌙' : DAY_SHORT[d.dow]}</div>
                         <div className="habit-dnum">{d.dayNum}</div>
                       </th>
                     );
@@ -970,7 +1016,7 @@ function TrackerPageContent() {
                 {visibleTrackers.map((t) => {
                   const doneCount = monthDays.reduce((acc, d) => acc + (checkedKeys.has(`${t.id}:${d.date}`) ? 1 : 0), 0);
                   const pct = Math.min(100, Math.round((doneCount / Math.max(1, t.monthly_target)) * 100));
-                  const streak = computeStreak(t.id, checkedKeys, todayIso);
+                  const streak = computeStreakWithRestProtection(t.id, checkedKeys, todayIso, restConfig);
                   const href = t.project_id ? `/projects/${t.project_id}` : t.item_type === 'lesson' ? '/learning' : null;
                   const typeBadge =
                     t.item_type === 'project'
@@ -1039,20 +1085,21 @@ function TrackerPageContent() {
 
                       {visibleDays.map((d) => {
                         const checked = checkedKeys.has(`${t.id}:${d.date}`);
-                        const isScheduled = t.assigned_days.includes(d.dow);
+                        const rest = isRestDay(d.date, restConfig);
+                        const isScheduled = !rest && t.assigned_days.includes(d.dow);
                         const isToday = d.date === todayIso;
                         return (
-                          <td key={d.date} className={`habit-day-td ${isToday ? 'is-today' : ''}`}>
+                          <td key={d.date} className={`habit-day-td ${isToday ? 'is-today' : ''} ${rest ? 'is-rest-day' : ''}`}>
                             <button
                               type="button"
-                              className={`habit-cell-btn ${checked ? 'is-checked' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
+                              className={`habit-cell-btn ${checked ? 'is-checked' : rest ? 'is-rest-cell' : isScheduled ? 'is-scheduled' : 'is-optional'}`}
                               style={checked ? { background: t.color, borderColor: t.color } : undefined}
                               aria-pressed={checked}
-                              aria-label={`${t.title} on ${d.date}: ${checked ? 'completed' : 'not completed'}`}
-                              title={`${t.title} · ${d.date}${isScheduled ? '' : ' (Bonus day)'}`}
+                              aria-label={`${t.title} on ${d.date}${rest ? ' (Rest Day)' : ''}: ${checked ? 'completed' : 'not completed'}`}
+                              title={`${t.title} · ${d.date}${rest ? ' (Rest Day — Streak Protected · Click for bonus win)' : isScheduled ? '' : ' (Bonus day)'}`}
                               onClick={() => void toggleCell(t.id, d.date)}
                             >
-                              {checked && <i className="bi bi-check-lg" />}
+                              {checked ? <i className="bi bi-check-lg" /> : rest ? <i className="bi bi-moon-stars-fill" style={{ fontSize: '0.62rem' }} /> : null}
                             </button>
                           </td>
                         );
@@ -1355,6 +1402,8 @@ function TrackerPageContent() {
           </div>
         )}
       </Modal>
+
+      <RestDaysModal open={restModalOpen} onClose={() => setRestModalOpen(false)} />
     </AppShell>
   );
 }

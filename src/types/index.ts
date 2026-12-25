@@ -443,6 +443,19 @@ export interface LearningFolder {
   created_at?: string;
 }
 
+export interface RestDaysConfig {
+  /** Recurring weekly rest days: 0=Sun .. 6=Sat (e.g. [5] for Friday) */
+  weekly_days: number[];
+  /** Specific one-off rest / recovery / holiday dates (YYYY-MM-DD) */
+  custom_dates: string[];
+  /** Optional reason per custom date (YYYY-MM-DD -> note) */
+  date_notes?: Record<string, string>;
+  /** Pause automatic missing-work push reminders on Rest Days */
+  pause_reminders?: boolean;
+  /** Keep Daily Habit Tracker streaks & consistency protected on Rest Days */
+  protect_streaks?: boolean;
+}
+
 export interface UiPreferences {
   accent_color?: string;
   density?: 'compact' | 'comfortable' | 'spacious';
@@ -456,6 +469,7 @@ export interface UiPreferences {
   code_drive_bookmarks?: CodeDriveBookmark[];
   learning_folders?: LearningFolder[];
   completed_python_lessons?: string[];
+  rest_days_config?: RestDaysConfig;
 }
 
 export interface UserSettings {
