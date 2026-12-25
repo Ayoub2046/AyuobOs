@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { subscribeRealtimeSync } from '../../services/realtimeSync';
 import { useToast } from '../../components/ui/Toast';
 import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
 import DashboardStreakShowcase from '../../components/dashboard/DashboardStreakShowcase';
@@ -67,7 +68,8 @@ function computeStreak(sessions: LearningSession[]): number {
 }
 
 export default function StudentDashboard({ track }: { track: Extract<LearningTrack, 'health_science' | 'agricultural_science'> }) {
-  const { profile } = useAuth();
+  const { session, profile } = useAuth();
+  const userId = session?.user?.id ?? null;
   const toast = useToast();
   const isHealth = track === 'health_science';
 
@@ -103,13 +105,6 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
     }
   }, [currentMonthKey]);
 
-  useEffect(() => {
-    void loadCycles();
-    const onSync = () => void loadCycles();
-    window.addEventListener('ayuob:tracker-updated', onSync);
-    return () => window.removeEventListener('ayuob:tracker-updated', onSync);
-  }, [loadCycles]);
-
   const courses = useApiList<Course>('/api/learning/courses', { page_size: 100 });
   const paths = useApiList<LearningPath>('/api/learning/paths', { page_size: 50 });
   const sessions = useApiList<LearningSession>('/api/learning/sessions', { page_size: 200, sort: 'session_date', dir: 'desc' });
@@ -119,6 +114,29 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
   const research = useApiList<ResearchProject>('/api/research/projects', { page_size: 50 });
   const achievements = useApiList<Achievement>('/api/achievements', { page_size: 20, sort: 'earned_at', dir: 'desc' });
   const focus = useApiData<FocusStats>('/api/focus/stats');
+
+  useEffect(() => {
+    void loadCycles();
+    const unsubscribe = subscribeRealtimeSync({
+      userId,
+      topics: ['tasks', 'study', 'habits', 'focus', 'goals', 'calendar', 'all'],
+      tables: ['tasks', 'learning_sessions', 'courses', 'habit_tracker_logs', 'focus_sessions', 'goals', 'calendar_events'],
+      onEvent: (_src, topic) => {
+        if (topic === 'habits' || topic === 'all') void loadCycles();
+        if (topic === 'tasks' || topic === 'all') void tasks.silentReload();
+        if (topic === 'study' || topic === 'all') {
+          void sessions.silentReload();
+          void courses.silentReload();
+          void paths.silentReload();
+        }
+        if (topic === 'focus' || topic === 'all') void focus.silentReload();
+        if (topic === 'goals' || topic === 'all') void goals.silentReload();
+      },
+      debounceMs: 220,
+      pollIntervalMs: 25_000,
+    });
+    return unsubscribe;
+  }, [loadCycles, userId, tasks.silentReload, sessions.silentReload, courses.silentReload, paths.silentReload, focus.silentReload, goals.silentReload]);
 
   const monthQuery = useMemo(() => {
     const from = new Date(calMonth.getFullYear(), calMonth.getMonth(), 1);
@@ -152,9 +170,15 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
       if (!due || due <= todayKey || start === todayKey || t.status === 'In Progress' || t.status === 'Review') today.push(t);
       if (!due || due <= weekEndKey) week.push(t);
     }
+    const localCompletedKey = (v?: string | null) => {
+      if (!v) return '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? v.slice(0, 10) : dateKey(d);
+    };
     const completedToday = tasks.items
-      .filter((t) => t.status === 'Completed' && t.completed_at?.slice(0, 10) === todayKey)
-      .sort((a, b) => String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? '')));
+      .filter((t) => t.status === 'Completed' && localCompletedKey(t.completed_at || t.updated_at) === todayKey)
+      .sort((a, b) => String(b.completed_at ?? b.updated_at ?? '').localeCompare(String(a.completed_at ?? a.updated_at ?? '')));
     return {
       today: today.length > 0 ? today : pendingTasks,
       week: week.length > 0 ? week : pendingTasks,
@@ -292,7 +316,7 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
         await api.patch(`/api/tasks/${t.id}/complete`, {});
         toast.success('Task completed!');
       }
-      await tasks.reload();
+      await tasks.silentReload();
       window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
     } catch (err) {
       toast.error('Could not update task', err instanceof Error ? err.message : undefined);

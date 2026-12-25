@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { api } from '../../services/api';
+import { subscribeRealtimeSync } from '../../services/realtimeSync';
 import {
   addDaysIso,
   isRestDay,
@@ -26,6 +27,16 @@ interface FocusStatsResponse {
   session_count?: number;
 }
 
+interface AnalyticsSummaryResponse {
+  stats?: {
+    total_tasks?: number;
+    completed_tasks?: number;
+    pending_tasks?: number;
+    study_sessions?: number;
+    study_minutes_total?: number;
+  };
+}
+
 interface DaySummary {
   habits: number;
   tasks: number;
@@ -33,8 +44,27 @@ interface DaySummary {
   studyMins: number;
 }
 
+interface RealtimeTotals {
+  completedTasks: number;
+  totalTasks: number;
+  completedTasksToday: number;
+  studySessions: number;
+  studyMinutes: number;
+  focusSessions: number;
+  focusMinutes: number;
+}
+
 const DOW_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MILESTONES = [3, 7, 14, 21, 30, 50, 75, 100, 180, 365];
+
+/** Convert a YYYY-MM-DD or ISO timestamp into the user's local YYYY-MM-DD key. */
+function toLocalIso(value: string | null | undefined): string {
+  if (!value) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return value.slice(0, 10);
+  return localIsoDate(dt);
+}
 
 function streakRank(days: number): { label: string; icon: string; color: string } {
   if (days >= 30) return { label: 'Legend Mode', icon: 'bi-gem', color: '#38bdf8' };
@@ -98,13 +128,14 @@ function computeBestStreakInWindow(
 }
 
 export default function DashboardStreakShowcase() {
-  const { settings } = useAuth();
+  const { session, settings } = useAuth();
+  const userId = session?.user?.id ?? null;
   const restConfig = useMemo(
     () => normalizeRestDaysConfig(settings?.ui_preferences?.rest_days_config),
     [settings?.ui_preferences?.rest_days_config],
   );
 
-  const todayIso = useMemo(() => localIsoDate(new Date()), []);
+  const [todayIso, setTodayIso] = useState(() => localIsoDate(new Date()));
   const todayIsRest = useMemo(() => isRestDay(todayIso, restConfig), [todayIso, restConfig]);
 
   const [loading, setLoading] = useState(true);
@@ -113,105 +144,170 @@ export default function DashboardStreakShowcase() {
   const [taskDays, setTaskDays] = useState<Set<string>>(() => new Set());
   const [focusDays, setFocusDays] = useState<Set<string>>(() => new Set());
   const [studyDays, setStudyDays] = useState<Set<string>>(() => new Set());
+  const [totals, setTotals] = useState<RealtimeTotals>({
+    completedTasks: 0,
+    totalTasks: 0,
+    completedTasksToday: 0,
+    studySessions: 0,
+    studyMinutes: 0,
+    focusSessions: 0,
+    focusMinutes: 0,
+  });
   const [displayCount, setDisplayCount] = useState(0);
   const [burstTick, setBurstTick] = useState(0);
+  const [tasksFlashTick, setTasksFlashTick] = useState(0);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
+
+  const hasLoadedRef = useRef(false);
   const prevStreakRef = useRef<number>(0);
+  const prevCompletedTasksRef = useRef<number>(-1);
+  const inFlightRef = useRef<Promise<void> | null>(null);
 
   const loadStreakData = useCallback(async () => {
-    try {
-      const now = new Date();
-      const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      const prevDt = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const prevMonth = `${prevDt.getFullYear()}-${String(prevDt.getMonth() + 1).padStart(2, '0')}`;
+    if (inFlightRef.current) return inFlightRef.current;
 
-      const [trCur, trPrev, tasksList, focusStats, studySessions] = await Promise.all([
-        api.get<TrackerMonthResponse>('/api/tracker', { month: thisMonth }).catch(() => null),
-        api.get<TrackerMonthResponse>('/api/tracker', { month: prevMonth }).catch(() => null),
-        api.get<Task[]>('/api/tasks', { page_size: 250, status: 'Completed' }).catch(() => []),
-        api.get<FocusStatsResponse>('/api/focus/stats').catch(() => null),
-        api.get<LearningSession[]>('/api/learning/sessions', { page_size: 150 }).catch(() => []),
-      ]);
+    const job = (async () => {
+      try {
+        const now = new Date();
+        const currentToday = localIsoDate(now);
+        setTodayIso(currentToday);
 
-      const map = new Map<string, DaySummary>();
-      const hSet = new Set<string>();
-      const tSet = new Set<string>();
-      const fSet = new Set<string>();
-      const sSet = new Set<string>();
+        const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const prevDt = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const prevMonth = `${prevDt.getFullYear()}-${String(prevDt.getMonth() + 1).padStart(2, '0')}`;
 
-      const touch = (iso: string): DaySummary => {
-        let cur = map.get(iso);
-        if (!cur) {
-          cur = { habits: 0, tasks: 0, focusMins: 0, studyMins: 0 };
-          map.set(iso, cur);
+        const [trCur, trPrev, tasksList, summaryResp, focusStats, studySessions] = await Promise.all([
+          api.get<TrackerMonthResponse>('/api/tracker', { month: thisMonth }).catch(() => null),
+          api.get<TrackerMonthResponse>('/api/tracker', { month: prevMonth }).catch(() => null),
+          api.get<Task[]>('/api/tasks', { page_size: 200, sort: 'updated_at', dir: 'desc' }).catch(() => []),
+          api.get<AnalyticsSummaryResponse>('/api/analytics/summary').catch(() => null),
+          api.get<FocusStatsResponse>('/api/focus/stats').catch(() => null),
+          api.get<LearningSession[]>('/api/learning/sessions', { page_size: 200, sort: 'session_date', dir: 'desc' }).catch(() => []),
+        ]);
+
+        const map = new Map<string, DaySummary>();
+        const hSet = new Set<string>();
+        const tSet = new Set<string>();
+        const fSet = new Set<string>();
+        const sSet = new Set<string>();
+
+        const touch = (iso: string): DaySummary => {
+          let cur = map.get(iso);
+          if (!cur) {
+            cur = { habits: 0, tasks: 0, focusMins: 0, studyMins: 0 };
+            map.set(iso, cur);
+          }
+          return cur;
+        };
+
+        for (const resp of [trPrev, trCur]) {
+          for (const log of resp?.logs ?? []) {
+            if (!log.completed || !log.log_date) continue;
+            const iso = log.log_date.slice(0, 10);
+            touch(iso).habits += 1;
+            hSet.add(iso);
+          }
         }
-        return cur;
-      };
 
-      for (const resp of [trPrev, trCur]) {
-        for (const log of resp?.logs ?? []) {
-          if (!log.completed || !log.log_date) continue;
-          const iso = log.log_date.slice(0, 10);
-          touch(iso).habits += 1;
-          hSet.add(iso);
+        let completedInList = 0;
+        let completedToday = 0;
+        for (const t of tasksList ?? []) {
+          if (t.status !== 'Completed') continue;
+          completedInList += 1;
+          const iso = toLocalIso(t.completed_at || t.updated_at);
+          if (!iso || iso.length !== 10) continue;
+          touch(iso).tasks += 1;
+          tSet.add(iso);
+          if (iso === currentToday) completedToday += 1;
         }
-      }
 
-      for (const t of tasksList ?? []) {
-        if (t.status !== 'Completed') continue;
-        const iso = (t.completed_at || t.updated_at || '').slice(0, 10);
-        if (!iso || iso.length !== 10) continue;
-        touch(iso).tasks += 1;
-        tSet.add(iso);
-      }
-
-      const byDay = focusStats?.by_day ?? {};
-      for (const [iso, mins] of Object.entries(byDay)) {
-        if (Number(mins) > 0 && iso.length === 10) {
-          touch(iso).focusMins += Math.round(Number(mins));
-          fSet.add(iso);
+        const byDay = focusStats?.by_day ?? {};
+        for (const [iso, mins] of Object.entries(byDay)) {
+          if (Number(mins) > 0 && iso.length === 10) {
+            touch(iso).focusMins += Math.round(Number(mins));
+            fSet.add(iso);
+          }
         }
-      }
 
-      for (const sess of studySessions ?? []) {
-        const iso = (sess.session_date || '').slice(0, 10);
-        if (!iso || iso.length !== 10) continue;
-        touch(iso).studyMins += Math.round(Number(sess.duration_minutes) || 0);
-        sSet.add(iso);
-      }
+        let studyMinutes = 0;
+        for (const sess of studySessions ?? []) {
+          const iso = toLocalIso(sess.session_date);
+          const mins = Math.round(Number(sess.duration_minutes) || 0);
+          studyMinutes += mins;
+          if (!iso || iso.length !== 10) continue;
+          touch(iso).studyMins += mins;
+          sSet.add(iso);
+        }
 
-      setDayMap(map);
-      setHabitDays(hSet);
-      setTaskDays(tSet);
-      setFocusDays(fSet);
-      setStudyDays(sSet);
-    } finally {
-      setLoading(false);
-    }
+        const summaryStats = summaryResp?.stats;
+        const completedTasksTotal = Math.max(completedInList, Number(summaryStats?.completed_tasks ?? 0));
+        const allTasksTotal = Math.max((tasksList ?? []).length, Number(summaryStats?.total_tasks ?? 0));
+        const studySessionsTotal = Math.max((studySessions ?? []).length, Number(summaryStats?.study_sessions ?? 0));
+        const studyMinutesTotal = Math.max(studyMinutes, Number(summaryStats?.study_minutes_total ?? 0));
+
+        // Trigger live celebration pulse whenever completed task count changes after initial load
+        if (prevCompletedTasksRef.current >= 0 && completedTasksTotal !== prevCompletedTasksRef.current) {
+          setTasksFlashTick((n) => n + 1);
+          if (completedTasksTotal > prevCompletedTasksRef.current) {
+            setBurstTick((n) => n + 1);
+          }
+        }
+        prevCompletedTasksRef.current = completedTasksTotal;
+
+        setDayMap(map);
+        setHabitDays(hSet);
+        setTaskDays(tSet);
+        setFocusDays(fSet);
+        setStudyDays(sSet);
+        setTotals({
+          completedTasks: completedTasksTotal,
+          totalTasks: allTasksTotal,
+          completedTasksToday: completedToday,
+          studySessions: studySessionsTotal,
+          studyMinutes: studyMinutesTotal,
+          focusSessions: Number(focusStats?.session_count ?? 0),
+          focusMinutes: Number(focusStats?.total_minutes ?? 0),
+        });
+        setLastSyncedAt(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        hasLoadedRef.current = true;
+      } finally {
+        setLoading(false);
+        inFlightRef.current = null;
+      }
+    })();
+
+    inFlightRef.current = job;
+    return job;
   }, []);
 
   useEffect(() => {
     void loadStreakData();
-    const onRefresh = () => void loadStreakData();
-    window.addEventListener('ayuob:tracker-updated', onRefresh);
-    window.addEventListener('ayuob:refresh-counts', onRefresh);
-    window.addEventListener('ayuob:focus-completed', onRefresh);
-    window.addEventListener('ayuob:rest-days-updated', onRefresh);
-    return () => {
-      window.removeEventListener('ayuob:tracker-updated', onRefresh);
-      window.removeEventListener('ayuob:refresh-counts', onRefresh);
-      window.removeEventListener('ayuob:focus-completed', onRefresh);
-      window.removeEventListener('ayuob:rest-days-updated', onRefresh);
-    };
-  }, [loadStreakData]);
+    const unsubscribe = subscribeRealtimeSync({
+      userId,
+      topics: ['tasks', 'study', 'habits', 'focus', 'all'],
+      tables: ['tasks', 'learning_sessions', 'habit_tracker_logs', 'focus_sessions'],
+      onEvent: () => {
+        void loadStreakData();
+      },
+      debounceMs: 180,
+      pollIntervalMs: 20_000,
+    });
+    return unsubscribe;
+  }, [loadStreakData, userId]);
 
   const metrics = useMemo(() => {
     const allActiveDates = new Set<string>(dayMap.keys());
+    const taskStudyDays = new Set<string>([...taskDays, ...studyDays]);
+
     const totalStreak = computeProtectedStreak(allActiveDates, todayIso, restConfig);
     const bestStreak = Math.max(totalStreak, computeBestStreakInWindow(allActiveDates, todayIso, 62, restConfig));
     const habitStreak = computeProtectedStreak(habitDays, todayIso, restConfig);
-    const taskStreak = computeProtectedStreak(taskDays, todayIso, restConfig);
     const focusStreak = computeProtectedStreak(focusDays, todayIso, restConfig);
-    const studyStreak = computeProtectedStreak(studyDays, todayIso, restConfig);
+    const taskStudyStreak = computeProtectedStreak(taskStudyDays, todayIso, restConfig);
+    const bestTaskStudyStreak = Math.max(
+      taskStudyStreak,
+      computeBestStreakInWindow(taskStudyDays, todayIso, 62, restConfig),
+    );
 
     const todaySummary = dayMap.get(todayIso);
     const todayWins = todaySummary
@@ -251,19 +347,32 @@ export default function DashboardStreakShowcase() {
     const milestoneSpan = Math.max(1, nextMilestone - prevMilestone);
     const milestonePct = Math.min(100, Math.round(((totalStreak - prevMilestone) / milestoneSpan) * 100));
 
-    // Count active days in last 30 days
     let activeLast30 = 0;
+    let habitDaysLast30 = 0;
     for (let i = 0; i < 30; i += 1) {
-      if (allActiveDates.has(addDaysIso(todayIso, -i))) activeLast30 += 1;
+      const iso = addDaysIso(todayIso, -i);
+      if (allActiveDates.has(iso)) activeLast30 += 1;
+      if (habitDays.has(iso)) habitDaysLast30 += 1;
     }
+
+    const taskCompletionPct = totals.totalTasks > 0
+      ? Math.round((totals.completedTasks / totals.totalTasks) * 100)
+      : 0;
+    const studyHoursTotal = Math.round((totals.studyMinutes / 60) * 10) / 10;
+    const focusHoursTotal = Math.round((totals.focusMinutes / 60) * 10) / 10;
 
     return {
       totalStreak,
       bestStreak,
       habitStreak,
-      taskStreak,
+      habitDaysLast30,
+      habitsToday: todaySummary?.habits ?? 0,
       focusStreak,
-      studyStreak,
+      focusHoursTotal,
+      taskStudyStreak,
+      bestTaskStudyStreak,
+      taskCompletionPct,
+      studyHoursTotal,
       todayWins,
       lockedToday,
       last7,
@@ -272,7 +381,7 @@ export default function DashboardStreakShowcase() {
       activeLast30,
       rank: streakRank(totalStreak),
     };
-  }, [dayMap, habitDays, taskDays, focusDays, studyDays, todayIso, restConfig]);
+  }, [dayMap, habitDays, taskDays, focusDays, studyDays, totals, todayIso, restConfig]);
 
   // Smooth cubic count-up animation when totalStreak loads or increases
   useEffect(() => {
@@ -305,6 +414,18 @@ export default function DashboardStreakShowcase() {
 
   const isIgnited = metrics.totalStreak > 0;
 
+  const tasksStudyTooltip = [
+    `${totals.completedTasks} of ${totals.totalTasks} tasks completed (${metrics.taskCompletionPct}%)`,
+    totals.completedTasksToday > 0 ? `${totals.completedTasksToday} completed today` : null,
+    totals.studySessions > 0 ? `${totals.studySessions} study session${totals.studySessions === 1 ? '' : 's'} (${metrics.studyHoursTotal}h)` : null,
+    metrics.taskStudyStreak > 0
+      ? `Active Tasks/Study streak: ${metrics.taskStudyStreak}d (best ${metrics.bestTaskStudyStreak}d)`
+      : metrics.bestTaskStudyStreak > 0
+        ? `Best Tasks/Study streak: ${metrics.bestTaskStudyStreak}d — complete a task or study today to ignite!`
+        : null,
+    lastSyncedAt ? `Live synced at ${lastSyncedAt}` : null,
+  ].filter(Boolean).join(' · ');
+
   return (
     <section
       className={`streak-hero-card mb-3 ${isIgnited ? 'is-ignited' : 'is-idle'} ${todayIsRest ? 'is-rest-shield' : ''}`}
@@ -326,16 +447,13 @@ export default function DashboardStreakShowcase() {
               title="Tap to celebrate your streak!"
               aria-label={`Total streak ${metrics.totalStreak} days`}
             >
-              {/* Orbiting Energy Ring */}
               <span className="streak-orbit-ring" aria-hidden="true" />
 
-              {/* Rising Ember Particles */}
               <span className="streak-ember e1" aria-hidden="true" />
               <span className="streak-ember e2" aria-hidden="true" />
               <span className="streak-ember e3" aria-hidden="true" />
               <span className="streak-ember e4" aria-hidden="true" />
 
-              {/* Celebration Spark Burst on click or streak increment */}
               {burstTick > 0 && (
                 <span key={burstTick} className="streak-burst-ring" aria-hidden="true">
                   <i className="s-spark sp1" />
@@ -347,7 +465,6 @@ export default function DashboardStreakShowcase() {
                 </span>
               )}
 
-              {/* Layered Living SVG Flame */}
               <svg className="streak-flame-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
                 <defs>
                   <linearGradient id="flame-outer-g" x1="32" y1="6" x2="32" y2="60" gradientUnits="userSpaceOnUse">
@@ -365,20 +482,17 @@ export default function DashboardStreakShowcase() {
                     <stop offset="100%" stopColor="#97f827" />
                   </linearGradient>
                 </defs>
-                {/* Outer flame body */}
                 <path
                   className="flame-layer-outer"
                   d="M33.2 6C35.8 15.8 25.5 21.6 25.5 31.2C25.5 35.1 27.6 38.2 30.2 39.6C29.4 35.6 31.7 31.5 35.2 28.8C36.9 33.4 42.5 36.6 42.5 43.2C42.5 52.5 35.2 58 26.8 58C17.8 58 11.5 51.3 11.5 42.1C11.5 30.8 21.8 21.4 25.8 14.2C27.5 11.1 30.1 8.1 33.2 6Z"
                   fill="url(#flame-outer-g)"
                   transform="translate(5 0)"
                 />
-                {/* Mid bright flame */}
                 <path
                   className="flame-layer-mid"
                   d="M32 22C34 28 28 32 28.5 38.5C28.8 41.2 30.6 43 32.8 43.8C33.1 40.8 35.4 38.4 37.8 36.8C39.2 40.3 41.6 42.6 41.6 46.8C41.6 52.8 37.1 56.5 31.6 56.5C25.8 56.5 21.6 52.2 21.6 46.1C21.6 38.4 28.6 31.4 32 22Z"
                   fill="url(#flame-mid-g)"
                 />
-                {/* Inner core spark */}
                 <path
                   className="flame-layer-core"
                   d="M32 36C33.6 40.4 36.8 42.8 36.8 47.2C36.8 50.8 34.4 53.5 31.5 53.5C28.4 53.5 26.2 50.8 26.2 47.2C26.2 43.4 29.8 40.2 32 36Z"
@@ -412,6 +526,13 @@ export default function DashboardStreakShowcase() {
                     <i className="bi bi-lightning-fill" /> Keep Alive Today
                   </span>
                 )}
+                <span
+                  className="streak-live-pill"
+                  title={lastSyncedAt ? `Real-time synced at ${lastSyncedAt}` : 'Live sync active'}
+                >
+                  <span className="streak-live-dot" aria-hidden="true" />
+                  LIVE
+                </span>
               </div>
 
               <div className="d-flex align-items-baseline gap-2">
@@ -431,7 +552,7 @@ export default function DashboardStreakShowcase() {
         </div>
 
         {/* Center: Animated 7-Day Flame Strip + Next Milestone Progress */}
-        <div className="col-12 col-lg-5">
+        <div className="col-12 col-lg-4 col-xl-4">
           <div className="streak-7day-strip mb-2">
             {metrics.last7.map((d, idx) => (
               <div
@@ -476,35 +597,79 @@ export default function DashboardStreakShowcase() {
           </div>
         </div>
 
-        {/* Right: 4 Mini Streak Breakdown Pills */}
-        <div className="col-12 col-lg-3">
+        {/* Right: 4 Real-Time Mini Streak & Progress Breakdown Pills */}
+        <div className="col-12 col-lg-4 col-xl-4">
           <div className="streak-breakdown-grid">
             <div className="streak-mini-stat">
               <i className="bi bi-trophy-fill" style={{ color: '#fbbf24' }} />
-              <div>
+              <div className="min-w-0">
                 <div className="streak-mini-val">{loading ? '…' : `${metrics.bestStreak}d`}</div>
                 <div className="streak-mini-lbl">Best Streak</div>
+                <div className="streak-mini-meta">{metrics.activeLast30}/30d active</div>
               </div>
             </div>
+
             <a href="/tracker" className="streak-mini-stat text-decoration-none">
               <i className="bi bi-calendar2-check-fill" style={{ color: '#97f827' }} />
-              <div>
-                <div className="streak-mini-val">{loading ? '…' : `${metrics.habitStreak}d`}</div>
+              <div className="min-w-0">
+                <div className="streak-mini-val">
+                  {loading ? '…' : `${metrics.habitStreak}d`}
+                  {!loading && metrics.habitsToday > 0 && (
+                    <span className="streak-mini-delta">+{metrics.habitsToday}</span>
+                  )}
+                </div>
                 <div className="streak-mini-lbl">Habits</div>
+                <div className="streak-mini-meta">{metrics.habitDaysLast30}d this month</div>
               </div>
             </a>
+
             <a href="/focus" className="streak-mini-stat text-decoration-none">
               <i className="bi bi-stopwatch-fill" style={{ color: '#38bdf8' }} />
-              <div>
-                <div className="streak-mini-val">{loading ? '…' : `${metrics.focusStreak}d`}</div>
+              <div className="min-w-0">
+                <div className="streak-mini-val">
+                  {loading
+                    ? '…'
+                    : metrics.focusStreak > 0
+                      ? `${metrics.focusStreak}d`
+                      : `${totals.focusSessions}x`}
+                </div>
                 <div className="streak-mini-lbl">Focus</div>
+                <div className="streak-mini-meta">
+                  {metrics.focusHoursTotal > 0 ? `${metrics.focusHoursTotal}h logged` : 'Start session'}
+                </div>
               </div>
             </a>
-            <a href="/tasks" className="streak-mini-stat text-decoration-none">
+
+            <a
+              key={`tasks-tile-${tasksFlashTick}`}
+              href="/tasks"
+              className={`streak-mini-stat streak-mini-stat-live text-decoration-none ${tasksFlashTick > 0 ? 'is-live-flash' : ''}`}
+              title={tasksStudyTooltip}
+            >
               <i className="bi bi-check-circle-fill" style={{ color: '#c084fc' }} />
-              <div>
-                <div className="streak-mini-val">{loading ? '…' : `${Math.max(metrics.taskStreak, metrics.studyStreak)}d`}</div>
+              <div className="min-w-0">
+                <div className="streak-mini-val d-flex align-items-center gap-1 flex-wrap">
+                  <span>
+                    {loading
+                      ? '…'
+                      : totals.totalTasks > 0
+                        ? `${totals.completedTasks}/${totals.totalTasks}`
+                        : `${metrics.taskStudyStreak}d`}
+                  </span>
+                  {!loading && totals.completedTasksToday > 0 && (
+                    <span className="streak-mini-delta">+{totals.completedTasksToday}</span>
+                  )}
+                </div>
                 <div className="streak-mini-lbl">Tasks / Study</div>
+                <div className="streak-mini-meta text-truncate">
+                  {loading
+                    ? 'Syncing…'
+                    : metrics.taskStudyStreak > 0
+                      ? `${metrics.taskStudyStreak}d streak · ${totals.studySessions} study`
+                      : totals.studySessions > 0
+                        ? `${metrics.taskCompletionPct}% · ${totals.studySessions} study`
+                        : `${metrics.taskCompletionPct}% done`}
+                </div>
               </div>
             </a>
           </div>

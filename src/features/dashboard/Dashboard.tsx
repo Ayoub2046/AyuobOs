@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { subscribeRealtimeSync } from '../../services/realtimeSync';
 import EmptyState from '../../components/ui/EmptyState';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
 import ErrorBanner from '../../components/ui/ErrorBanner';
@@ -207,7 +208,8 @@ export default function Dashboard() {
 }
 
 function TechDashboard() {
-  const { profile, settings } = useAuth();
+  const { session, profile, settings } = useAuth();
+  const userId = session?.user?.id ?? null;
   const toast = useToast();
   const restConfig = useMemo(
     () => normalizeRestDaysConfig(settings?.ui_preferences?.rest_days_config),
@@ -267,7 +269,7 @@ function TechDashboard() {
       setShiftingRestTasks(true);
       await Promise.all(dueToday.map((t) => api.patch(`/api/tasks/${t.id}`, { due_date: nextWorkdayIso })));
       toast.success(`Moved ${dueToday.length} task${dueToday.length === 1 ? '' : 's'} to ${nextWorkdayIso}`, 'Enjoy your Rest Day!');
-      await Promise.all([tasks.reload(), summary.reload()]);
+      await Promise.all([tasks.silentReload(), summary.silentReload()]);
     } catch (err) {
       toast.error('Could not shift tasks', err instanceof Error ? err.message : undefined);
     } finally {
@@ -293,10 +295,38 @@ function TechDashboard() {
 
   useEffect(() => {
     void loadCycleTrackers();
-    const onSync = () => void loadCycleTrackers();
-    window.addEventListener('ayuob:tracker-updated', onSync);
-    return () => window.removeEventListener('ayuob:tracker-updated', onSync);
-  }, [loadCycleTrackers]);
+    const unsubscribe = subscribeRealtimeSync({
+      userId,
+      topics: ['tasks', 'study', 'habits', 'focus', 'projects', 'goals', 'calendar', 'all'],
+      tables: ['tasks', 'learning_sessions', 'habit_tracker_logs', 'focus_sessions', 'projects', 'goals', 'calendar_events'],
+      onEvent: (_src, topic) => {
+        if (topic === 'habits' || topic === 'all') void loadCycleTrackers();
+        if (topic === 'tasks' || topic === 'study' || topic === 'all') {
+          void tasks.silentReload();
+          void summary.silentReload();
+          void activity.silentReload();
+        }
+        if (topic === 'focus' || topic === 'all') {
+          void focus.silentReload();
+          void summary.silentReload();
+        }
+        if (topic === 'projects' || topic === 'all') {
+          void projects.silentReload();
+          void summary.silentReload();
+        }
+        if (topic === 'goals' || topic === 'all') {
+          void goals.silentReload();
+          void summary.silentReload();
+        }
+        if (topic === 'calendar' || topic === 'all') {
+          void events.silentReload();
+        }
+      },
+      debounceMs: 220,
+      pollIntervalMs: 25_000,
+    });
+    return unsubscribe;
+  }, [loadCycleTrackers, userId, tasks.silentReload, summary.silentReload, focus.silentReload, activity.silentReload, projects.silentReload, goals.silentReload, events.silentReload]);
   const stats = summary.data?.stats ?? {};
   const daily = useMemo(() => summary.data?.productivity?.daily ?? {}, [summary.data]);
   const focusByDay = useMemo(() => focus.data?.by_day ?? {}, [focus.data]);
@@ -346,9 +376,16 @@ function TechDashboard() {
       return Boolean(d && d < today);
     });
 
+    const localCompletedDay = (v?: string | null) => {
+      if (!v) return '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? v.slice(0, 10) : localDateKey(d);
+    };
+
     const completedToday = tasks.items
-      .filter((t) => t.status === 'Completed' && dateOnly(t.completed_at) === today)
-      .sort((a, b) => String(b.completed_at ?? '').localeCompare(String(a.completed_at ?? '')));
+      .filter((t) => t.status === 'Completed' && localCompletedDay(t.completed_at || t.updated_at) === today)
+      .sort((a, b) => String(b.completed_at ?? b.updated_at ?? '').localeCompare(String(a.completed_at ?? a.updated_at ?? '')));
 
     return { remaining, overdue, completedToday };
   }, [tasks.items, today]);
@@ -492,7 +529,7 @@ function TechDashboard() {
         await api.patch(`/api/tasks/${task.id}/complete`, {});
         toast.success('Task completed');
       }
-      await Promise.all([tasks.reload(), summary.reload()]);
+      await Promise.all([tasks.silentReload(), summary.silentReload(), activity.silentReload()]);
       taskListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
     } catch (err) {

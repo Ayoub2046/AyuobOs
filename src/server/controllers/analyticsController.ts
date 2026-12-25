@@ -40,7 +40,8 @@ async function compute(req: Request) {
     allRecords<Row>('notes', req.userId),
   ]);
 
-  const completedTasks = tasks.filter((t) => inRange(t.completed_at, fromISO, toISO));
+  const allCompletedTasks = tasks.filter((t) => t.status === 'Completed');
+  const completedTasks = allCompletedTasks.filter((t) => inRange(t.completed_at || t.updated_at, fromISO, toISO));
   const activeProjects = projects.filter((p) => !['Completed', 'Archived'].includes(p.status));
   const completedProjects = projects.filter((p) => p.status === 'Completed' && inRange(p.completed_at, fromISO, toISO));
   const pendingTasks = tasks.filter((t) => !['Completed', 'Cancelled'].includes(t.status));
@@ -52,7 +53,8 @@ async function compute(req: Request) {
   const daily: Record<string, number> = {};
   for (let d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) daily[d.toISOString().slice(0, 10)] = 0;
   for (const t of completedTasks) {
-    const day = t.completed_at.slice(0, 10);
+    const ts = String(t.completed_at || t.updated_at || '');
+    const day = ts.slice(0, 10);
     if (day in daily) daily[day] += 1;
   }
 
@@ -90,13 +92,16 @@ async function compute(req: Request) {
       average_project_progress: projects.length ? Math.round(projects.reduce((s, p) => s + Number(p.progress || 0), 0) / projects.length) : 0,
       total_tasks: tasks.length,
       pending_tasks: pendingTasks.length,
-      completed_tasks: completedTasks.length,
+      completed_tasks: allCompletedTasks.length,
+      completed_tasks_in_range: completedTasks.length,
       overdue_tasks: overdueTasks.length,
-      task_completion_rate: Math.round((completedTasks.length / taskTotal) * 100),
+      task_completion_rate: Math.round((allCompletedTasks.length / taskTotal) * 100),
       active_goals: goals.filter((g) => g.status === 'In Progress').length,
       completed_goals: completedGoals.length,
       goal_completion_rate: Math.round((completedGoals.length / goalTotal) * 100),
       learning_minutes: learningInRange.reduce((s, x) => s + Number(x.duration_minutes || 0), 0),
+      study_sessions: learning.length,
+      study_minutes_total: learning.reduce((s, x) => s + Number(x.duration_minutes || 0), 0),
       focus_minutes: focusInRange.reduce((s, x) => s + Number(x.duration_minutes || 0), 0),
       focus_sessions: focusInRange.length,
       notes_created: notes.filter((n) => inRange(n.created_at, fromISO, toISO)).length,

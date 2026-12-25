@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useApiData, useApiList, useMutation } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { subscribeRealtimeSync } from '../../services/realtimeSync';
 import { bulkDeleteItems } from '../../services/bulkDelete';
 import type { CalendarEvent, Project, Task, TaskStatus } from '../../types';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
@@ -70,7 +71,8 @@ export default function TasksPage({
   plannerOpen: controlledPlannerOpen,
   setPlannerOpen: controlledSetPlannerOpen,
 }: TasksPageProps) {
-  const { settings } = useAuth();
+  const { session, settings } = useAuth();
+  const userId = session?.user?.id ?? null;
   const restConfig = useMemo(
     () => normalizeRestDaysConfig(settings?.ui_preferences?.rest_days_config),
     [settings?.ui_preferences?.rest_days_config],
@@ -78,6 +80,21 @@ export default function TasksPage({
   const tasks = useApiList<Task>('/api/tasks', { page_size: 300, sort: 'created_at', dir: 'desc' });
   const projects = useApiList<Project>('/api/projects', { page_size: 200 });
   const focus = useApiData<FocusStats>('/api/focus/stats');
+
+  useEffect(() => {
+    return subscribeRealtimeSync({
+      userId,
+      topics: ['tasks', 'focus', 'projects', 'all'],
+      tables: ['tasks', 'focus_sessions'],
+      onEvent: (_src, topic) => {
+        if (topic === 'tasks' || topic === 'all') void tasks.silentReload();
+        if (topic === 'focus' || topic === 'all') void focus.silentReload();
+        if (topic === 'projects' || topic === 'all') void projects.silentReload();
+      },
+      debounceMs: 220,
+      pollIntervalMs: 25_000,
+    });
+  }, [userId, tasks.silentReload, focus.silentReload, projects.silentReload]);
 
   const [calMonth, setCalMonth] = useState(() => new Date());
   const localKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -140,7 +157,7 @@ export default function TasksPage({
       setShiftingRest(true);
       await Promise.all(dueToday.map((t) => api.patch(`/api/tasks/${t.id}`, { due_date: nextWorkday })));
       toast.success(`Moved ${dueToday.length} task${dueToday.length === 1 ? '' : 's'} to ${nextWorkday}`, 'Enjoy your Rest & Recharge Day!');
-      await tasks.reload();
+      await tasks.silentReload();
     } catch (err) {
       toast.error('Could not move tasks', err instanceof Error ? err.message : undefined);
     } finally {
@@ -176,7 +193,7 @@ export default function TasksPage({
         `Moved ${res.deleted} task${res.deleted === 1 ? '' : 's'} to Recycle Bin`,
         'You can restore them anytime from Recycle Bin.',
       );
-      await tasks.reload();
+      await tasks.silentReload();
     } catch (err) {
       toast.error('Could not delete selected tasks', err instanceof Error ? err.message : undefined);
     } finally {
@@ -293,7 +310,7 @@ export default function TasksPage({
     await mutation.run(() => api.patch(`/api/tasks/${id}`, { status: next }), () => {
       toast.success('Task moved', next);
       window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
-      void tasks.reload();
+      void tasks.silentReload();
     });
   }
 
@@ -305,7 +322,7 @@ export default function TasksPage({
       toast.success('Task created');
       setCreateOpen(false);
       window.dispatchEvent(new CustomEvent('ayuob:refresh-counts'));
-      await tasks.reload();
+      await tasks.silentReload();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Could not create task');
     } finally {
@@ -540,7 +557,7 @@ export default function TasksPage({
                 selectedIds={selection.selectedSet}
                 onToggleSelect={selection.toggle}
                 onMove={move}
-                onChanged={() => void tasks.reload()}
+                onChanged={() => void tasks.silentReload()}
                 onAddTask={(colStatus) => openNewWithStatus(colStatus)}
                 onViewCompleted={() => { setStatus('Completed'); setView('list'); }}
               />
@@ -559,7 +576,7 @@ export default function TasksPage({
                       selectable
                       selected={selection.isSelected(t.id)}
                       onToggleSelect={selection.toggle}
-                      onChanged={() => void tasks.reload()}
+                      onChanged={() => void tasks.silentReload()}
                     />
                   </div>
                 ))}
@@ -862,7 +879,7 @@ export default function TasksPage({
         onClose={() => setPlannerOpen(false)}
         tasks={tasks.items}
         events={events.items}
-        onApplied={() => void Promise.all([tasks.reload(), events.reload()])}
+        onApplied={() => void Promise.all([tasks.silentReload(), events.silentReload()])}
         onOpenRestModal={() => setRestOpen(true)}
       />
     </>

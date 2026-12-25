@@ -1,4 +1,5 @@
 import { getAccessToken, refreshAccessToken } from './supabase';
+import { emitRealtimeSync, inferTopicFromApiPath } from './realtimeSync';
 
 // Same-origin by default (single unified Astro + API app); set PUBLIC_API_URL only if hosting API separately.
 function getApiBase(): string {
@@ -92,7 +93,7 @@ export async function apiFetchEnvelope<T>(path: string, init: { method?: string;
     );
   }
 
-  // Surface instant Motivation Celebration popup whenever a completion endpoint triggers one
+  // Surface instant Motivation Celebration popup & broadcast real-time sync across tabs
   if (typeof window !== 'undefined') {
     const rawMotivation = response.headers.get('X-Ayuob-Motivation');
     if (rawMotivation) {
@@ -102,6 +103,14 @@ export async function apiFetchEnvelope<T>(path: string, init: { method?: string;
         window.dispatchEvent(new Event('ayuob:refresh-counts'));
       } catch {
         // Ignore malformed header
+      }
+    }
+
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      const topic = inferTopicFromApiPath(path);
+      if (topic) {
+        emitRealtimeSync(topic, { method, path });
       }
     }
   }

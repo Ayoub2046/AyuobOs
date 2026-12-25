@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import ResourceManager, { type Field, type Column } from '../../components/ui/ResourceManager';
 import { useAuth } from '../../hooks/useAuth';
 import { useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
+import { subscribeRealtimeSync } from '../../services/realtimeSync';
+import { localIsoDate } from '../../services/restDays';
 import PastelStatCard from '../../components/ui/PastelStatCard';
 import ProgressBar from '../../components/ui/ProgressBar';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
@@ -177,7 +179,8 @@ export default function LearningPage() {
 }
 
 function LearningPageContent() {
-  const { profile, settings } = useAuth();
+  const { session, profile, settings } = useAuth();
+  const userId = session?.user?.id ?? null;
   const track = resolveLearningTrack(profile, settings);
   const isTechUser = track === 'tech';
   const trackCfg = TRACK_CONFIGS[track];
@@ -202,6 +205,19 @@ function LearningPageContent() {
   const sessions = useApiList<LearningSession>('/api/learning/sessions', { page_size: 200, sort: 'session_date', dir: 'desc' });
   const skills = useApiList<Skill>('/api/learning/skills', { page_size: 100 });
   const videos = useApiList<UniversityVideoItem>('/api/university', { item_type: 'video', entity_type: 'learning_path' });
+
+  useEffect(() => {
+    return subscribeRealtimeSync({
+      userId,
+      topics: ['study', 'all'],
+      tables: ['learning_sessions', 'courses'],
+      onEvent: () => {
+        void Promise.all([paths.silentReload(), courses.silentReload(), sessions.silentReload(), skills.silentReload()]);
+      },
+      debounceMs: 240,
+      pollIntervalMs: 30_000,
+    });
+  }, [userId, paths.silentReload, courses.silentReload, sessions.silentReload, skills.silentReload]);
 
   const videosByPathId = useMemo(() => {
     const map = new Map<string, UniversityVideoItem[]>();
@@ -261,7 +277,7 @@ function LearningPageContent() {
   const firstName = profile?.full_name?.split(' ')[0] || 'there';
 
   function reloadAll() {
-    void Promise.all([paths.reload(), courses.reload(), sessions.reload(), skills.reload(), videos.reload()]);
+    void Promise.all([paths.silentReload(), courses.silentReload(), sessions.silentReload(), skills.silentReload(), videos.silentReload()]);
   }
 
   const metrics = useMemo(() => {
@@ -346,7 +362,7 @@ function LearningPageContent() {
       await api.post('/api/learning/sessions', {
         title: sessionModal.title.trim(),
         learning_path_id: sessionModal.pathId || null,
-        session_date: new Date().toISOString().slice(0, 10),
+        session_date: localIsoDate(new Date()),
         duration_minutes: Math.max(1, Number(sessionModal.duration) || 30),
         notes: sessionModal.notes || null,
       });
