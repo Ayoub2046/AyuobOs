@@ -7168,3 +7168,375 @@ button.proj-detail-kpi:hover {
     animation: none !important;
   }
 }
+
+/* ============================================================================
+   REAL 3D ANIMATED PRODUCTIVITY STUDIO & 3D ISOMETRIC CHARTS
+   ============================================================================ */
+.p3d-studio {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.p3d-badge-3d {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  background: linear-gradient(135deg, #071932 0%, #0f2f5c 100%);
+  color: #97f827;
+  border: 1px solid rgba(151, 248, 39, 0.45);
+  box-shadow: 0 3px 10px rgba(7, 25, 50, 0.18);
+}
+
+.p3d-range-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--ayuob-soft, rgba(148, 163, 184, 0.14));
+  border: 1px solid var(--ayuob-border, rgba(148, 163, 184, 0.22));
+}
+
+.p3d-range-pill {
+  border: 0;
+  background: transparent;
+  color: var(--ayuob-muted, #64748b);
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.p3d-range-pill.active {
+  background: linear-gradient(135deg, #081c38 0%, #133b70 100%);
+  color: #97f827;
+  box-shadow: 0 4px 10px rgba(8, 28, 56, 0.25);
+}
+
+.p3d-series-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ayuob-border, rgba(148, 163, 184, 0.24));
+  background: var(--ayuob-surface, #ffffff);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ayuob-text, #0f172a);
+  cursor: pointer;
+  transition: transform 0.16s ease, opacity 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.05);
+}
+.p3d-series-pill:hover {
+  transform: translateY(-1.5px);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.1);
+}
+.p3d-series-pill.is-muted {
+  opacity: 0.42;
+  filter: grayscale(0.6);
+}
+.p3d-series-orb {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.p3d-series-val {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.p3d-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  background: #07162c;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+}
+.p3d-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: rgba(203, 213, 225, 0.78);
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 8px;
+  transition: all 0.2s ease;
+}
+.p3d-mode-btn:hover {
+  color: #ffffff;
+}
+.p3d-mode-btn.active {
+  background: linear-gradient(135deg, #97f827 0%, #4ade80 100%);
+  color: #051326;
+  box-shadow: 0 3px 12px rgba(151, 248, 39, 0.36);
+}
+
+/* 3D Perspective Obsidian Space Stage */
+.p3d-stage-outer {
+  position: relative;
+  perspective: 1100px;
+  width: 100%;
+}
+
+.p3d-stage-inner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 90% at 15% 10%, rgba(56, 189, 248, 0.16), transparent 55%),
+    radial-gradient(100% 85% at 88% 92%, rgba(151, 248, 39, 0.14), transparent 55%),
+    linear-gradient(155deg, #051124 0%, #0a1f3d 55%, #07162c 100%);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow:
+    0 18px 38px rgba(5, 17, 36, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transform-style: preserve-3d;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.p3d-ambient-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(42px);
+  pointer-events: none;
+  z-index: 0;
+}
+.p3d-ambient-a {
+  width: 180px;
+  height: 180px;
+  top: -60px;
+  left: -30px;
+  background: rgba(56, 189, 248, 0.25);
+  animation: streakAuroraFloatA 7s ease-in-out infinite alternate;
+}
+.p3d-ambient-b {
+  width: 200px;
+  height: 200px;
+  bottom: -75px;
+  right: -35px;
+  background: rgba(151, 248, 39, 0.2);
+  animation: streakAuroraFloatB 9s ease-in-out infinite alternate;
+}
+.p3d-grid-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 36%, rgba(255, 255, 255, 0.045) 50%, transparent 64%);
+  transform: translateX(-110%);
+  animation: streakSweep 7.5s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.p3d-svg {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.p3d-wave-comet {
+  animation: p3dCometFlow 3.4s linear infinite;
+  opacity: 0.85;
+}
+@keyframes p3dCometFlow {
+  0% { stroke-dashoffset: 282; }
+  100% { stroke-dashoffset: 0; }
+}
+
+/* Floating 3D Holographic Glass Tooltip */
+.p3d-holo-tooltip {
+  position: absolute;
+  top: 10px;
+  transform: translateX(-50%) translateZ(26px);
+  z-index: 6;
+  min-width: 148px;
+  padding: 8px 12px;
+  border-radius: 13px;
+  background: rgba(6, 18, 36, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(151, 248, 39, 0.45);
+  box-shadow: 0 12px 28px rgba(2, 8, 20, 0.55), 0 0 16px rgba(151, 248, 39, 0.16);
+  pointer-events: none;
+  animation: p3dTooltipIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes p3dTooltipIn {
+  from { opacity: 0; transform: translateX(-50%) translateY(6px); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+.p3d-holo-title {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #97f827;
+  letter-spacing: 0.03em;
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* 3D Doughnut Floating Medallion & Chart Frame Polish */
+.chart-3d-donut-wrap {
+  filter: drop-shadow(0 8px 18px rgba(15, 23, 42, 0.12));
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.chart-3d-donut-wrap:hover {
+  transform: scale(1.035) translateY(-2px);
+}
+.donut-center-3d {
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.92), rgba(241, 245, 249, 0.72));
+  border-radius: 50%;
+  padding: 10px 12px;
+  box-shadow:
+    0 6px 16px rgba(15, 23, 42, 0.1),
+    inset 0 1px 2px rgba(255, 255, 255, 0.9);
+}
+[data-bs-theme="dark"] .donut-center-3d {
+  background: radial-gradient(circle at 35% 30%, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.85));
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.4),
+    inset 0 1px 1px rgba(255, 255, 255, 0.12);
+}
+
+/* ============================================================================
+   ANALYTICS: REAL 3D ISOMETRIC CATEGORY PILLARS
+   ============================================================================ */
+.cat-3d-stage {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 12px;
+  height: 225px;
+  padding: 16px 12px 12px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, #06152b 0%, #0c2548 100%);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 30px rgba(6, 21, 43, 0.2);
+}
+
+.cat-3d-col {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  cursor: pointer;
+}
+
+.cat-3d-badge {
+  font-size: 0.74rem;
+  font-weight: 900;
+  margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 10px currentColor;
+  transition: transform 0.2s ease;
+}
+
+.cat-3d-pillar-slot {
+  position: relative;
+  width: 34px;
+  flex-grow: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 4px;
+}
+
+.cat-3d-floor-shadow {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 44px;
+  height: 10px;
+  border-radius: 50%;
+  transform: translateX(-42%);
+  filter: blur(5px);
+  opacity: 0.75;
+}
+
+.cat-3d-prism {
+  position: relative;
+  width: 28px;
+  transform-origin: bottom center;
+  animation: cat3DPillarRise 0.85s cubic-bezier(0.22, 1.28, 0.36, 1) backwards;
+  animation-delay: var(--pillar-delay, 0ms);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.cat-3d-col:hover .cat-3d-prism {
+  transform: translateY(-6px) scaleY(1.04);
+}
+.cat-3d-col:hover .cat-3d-badge {
+  transform: translateY(-4px) scale(1.08);
+}
+
+@keyframes cat3DPillarRise {
+  from { transform: scaleY(0.05); opacity: 0; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+
+.cat-3d-face-front {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px 0 2px 3px;
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.32);
+}
+
+.cat-3d-face-side {
+  position: absolute;
+  top: -4px;
+  right: -9px;
+  width: 9px;
+  height: 100%;
+  transform: skewY(-42deg);
+  border-radius: 0 2px 2px 0;
+}
+
+.cat-3d-face-top {
+  position: absolute;
+  top: -8px;
+  left: 4.5px;
+  width: 28px;
+  height: 8px;
+  transform: skewX(-48deg);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.35);
+}
+
+.cat-3d-label {
+  font-size: 0.67rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-top: 8px;
+}
+
+.cat-3d-count {
+  font-size: 0.58rem;
+  font-weight: 600;
+  color: rgba(148, 163, 184, 0.85);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p3d-ambient-a,
+  .p3d-ambient-b,
+  .p3d-grid-sheen,
+  .p3d-wave-comet,
+  .cat-3d-prism {
+    animation: none !important;
+  }
+}

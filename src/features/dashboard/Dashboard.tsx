@@ -86,8 +86,8 @@ function timeAgo(iso: string): string {
 function dayKeys(count: number): string[] {
   return Array.from({ length: count }, (_, i) => {
     const d = new Date();
-    d.setUTCDate(d.getUTCDate() - (count - 1 - i));
-    return d.toISOString().slice(0, 10);
+    d.setDate(d.getDate() - (count - 1 - i));
+    return localDateKey(d);
   });
 }
 
@@ -458,14 +458,25 @@ function TechDashboard() {
 
   const chartKeys = dayKeys(windowDays);
   const chartLabels = chartKeys.map((k) =>
-    new Date(`${k}T00:00:00Z`).toLocaleDateString(undefined, {
+    new Date(`${k}T12:00:00`).toLocaleDateString(undefined, {
       weekday: windowDays <= 7 ? 'short' : undefined,
       month: windowDays > 7 ? 'short' : undefined,
       day: windowDays > 7 ? 'numeric' : undefined,
-      timeZone: 'UTC',
     }),
   );
+  const habitsByDay = useMemo(() => {
+    const counts: Record<string, number> = {};
+    cycleChecked.forEach((entry) => {
+      const idx = entry.lastIndexOf(':');
+      if (idx > 0) {
+        const iso = entry.slice(idx + 1);
+        counts[iso] = (counts[iso] ?? 0) + 1;
+      }
+    });
+    return counts;
+  }, [cycleChecked]);
   const taskSeries = chartKeys.map((k) => daily[k] ?? 0);
+  const habitSeries = chartKeys.map((k) => habitsByDay[k] ?? 0);
   const focusSeries = chartKeys.map((k) => Math.round(((focusByDay[k] ?? 0) / 60) * 10) / 10);
 
   const quickActions = [
@@ -620,23 +631,41 @@ function TechDashboard() {
       {/* Productivity / Today / Notifications */}
       <div className="row g-3 mb-3">
         <div className="col-12 col-xl-5">
-          <div className="dash-card h-100">
-            <div className="dash-card-head">
-              <h3 className="dash-card-title"><i className="bi bi-bar-chart-fill text-primary" />Productivity Overview</h3>
-              <select className="form-select form-select-sm w-auto rounded-pill px-3" aria-label="Chart range" value={windowDays} onChange={(e) => setWindowDays(Number(e.target.value))}>
-                <option value={7}>Last 7 Days</option>
-                <option value={14}>Last 14 Days</option>
-                <option value={30}>Last 30 Days</option>
-              </select>
+          <div className="dash-card dash-card-3d-chart h-100">
+            <div className="dash-card-head mb-2">
+              <div className="d-flex align-items-center gap-2">
+                <h3 className="dash-card-title mb-0">
+                  <i className="bi bi-box-fill text-primary" />
+                  Productivity Overview
+                </h3>
+                <span className="p3d-badge-3d">3D LIVE</span>
+              </div>
+              <div className="p3d-range-pills" role="group" aria-label="Chart range">
+                {([
+                  [7, '7D'],
+                  [14, '14D'],
+                  [30, '30D'],
+                ] as const).map(([daysVal, lbl]) => (
+                  <button
+                    key={daysVal}
+                    type="button"
+                    className={`p3d-range-pill ${windowDays === daysVal ? 'active' : ''}`}
+                    onClick={() => setWindowDays(daysVal)}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
             </div>
             {summary.loading || focus.loading ? <LoadingSkeleton rows={6} /> : (
               <MultiLineChart
                 labels={chartLabels}
                 series={[
-                  { label: 'Tasks Completed', values: taskSeries, color: '#2563eb', fill: true },
-                  { label: 'Focus Hours', values: focusSeries, color: '#22c55e', fill: true },
+                  { label: 'Tasks Done', values: taskSeries, color: '#38bdf8', fill: true },
+                  { label: 'Habits Done', values: habitSeries, color: '#97f827', fill: true },
+                  { label: 'Focus Hours', values: focusSeries, color: '#c084fc', fill: true },
                 ]}
-                height={250}
+                height={265}
               />
             )}
           </div>

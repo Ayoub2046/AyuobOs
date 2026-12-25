@@ -6,6 +6,7 @@ import { subscribeRealtimeSync } from '../../services/realtimeSync';
 import { useToast } from '../../components/ui/Toast';
 import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
 import DashboardStreakShowcase from '../../components/dashboard/DashboardStreakShowcase';
+import { Productivity3DChart } from '../../components/charts';
 import QuickCycleTaskModal from '../../components/tracker/QuickCycleTaskModal';
 import ImportButton from '../../components/import/ImportButton';
 import { downloadExcelTemplate } from '../import/excelUtils';
@@ -260,6 +261,55 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
     return [];
   }, [courses.items, skills.items, isHealth]);
 
+  // 3D Study & Productivity Velocity Series (7D / 30D based on timeframe selector)
+  const velocityChart = useMemo(() => {
+    const count = range === 'week' ? 7 : range === 'month' ? 14 : 30;
+    const keys = Array.from({ length: count }, (_, i) => {
+      const d = new Date();
+      d.setDate(d.getDate() - (count - 1 - i));
+      return dateKey(d);
+    });
+    const labels = keys.map((k) =>
+      new Date(`${k}T12:00:00`).toLocaleDateString(undefined, {
+        weekday: count <= 7 ? 'short' : undefined,
+        month: count > 7 ? 'short' : undefined,
+        day: count > 7 ? 'numeric' : undefined,
+      }),
+    );
+
+    const studyByDay: Record<string, number> = {};
+    for (const s of sessions.items) {
+      const k = (s.session_date || '').slice(0, 10);
+      if (k) studyByDay[k] = (studyByDay[k] ?? 0) + (Number(s.duration_minutes) || 0) / 60;
+    }
+
+    const tasksByDay: Record<string, number> = {};
+    for (const t of tasks.items) {
+      if (t.status !== 'Completed') continue;
+      const raw = t.completed_at || t.updated_at;
+      if (!raw) continue;
+      const dt = new Date(raw);
+      const k = Number.isNaN(dt.getTime()) ? raw.slice(0, 10) : dateKey(dt);
+      tasksByDay[k] = (tasksByDay[k] ?? 0) + 1;
+    }
+
+    const habitsByDay: Record<string, number> = {};
+    cycleChecked.forEach((entry) => {
+      const idx = entry.lastIndexOf(':');
+      if (idx > 0) {
+        const k = entry.slice(idx + 1);
+        habitsByDay[k] = (habitsByDay[k] ?? 0) + 1;
+      }
+    });
+
+    return {
+      labels,
+      studyVals: keys.map((k) => Math.round((studyByDay[k] ?? 0) * 10) / 10),
+      taskVals: keys.map((k) => tasksByDay[k] ?? 0),
+      habitVals: keys.map((k) => habitsByDay[k] ?? 0),
+    };
+  }, [range, sessions.items, tasks.items, cycleChecked]);
+
   // Study & Focus Balance (real DB values)
   const studyMetrics = useMemo(() => {
     const focusToday = focus.data?.by_day?.[todayKey] ?? 0;
@@ -434,6 +484,44 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
 
       {/* Daily Momentum & Study/Project Tracker */}
       <DashboardDailyTracker />
+
+      {/* Real 3D Animated Study & Productivity Velocity */}
+      <div className="dash-card mb-3">
+        <div className="dash-card-head mb-2">
+          <div className="d-flex align-items-center gap-2">
+            <h3 className="dash-card-title mb-0">
+              <i className="bi bi-box-fill text-primary" />
+              {isHealth ? 'Clinical & Study Productivity' : 'Field & Study Productivity'}
+            </h3>
+            <span className="p3d-badge-3d">3D LIVE</span>
+          </div>
+          <div className="p3d-range-pills" role="group" aria-label="Productivity chart range">
+            {([
+              ['week', '7D'],
+              ['month', '14D'],
+              ['all', '30D'],
+            ] as const).map(([rKey, lbl]) => (
+              <button
+                key={rKey}
+                type="button"
+                className={`p3d-range-pill ${range === rKey ? 'active' : ''}`}
+                onClick={() => setRange(rKey)}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+        <Productivity3DChart
+          labels={velocityChart.labels}
+          series={[
+            { label: 'Tasks Done', values: velocityChart.taskVals, color: isHealth ? '#2dd4bf' : '#4ade80', fill: true },
+            { label: 'Habits Done', values: velocityChart.habitVals, color: '#97f827', fill: true },
+            { label: 'Study Hours', values: velocityChart.studyVals, color: '#38bdf8', fill: true },
+          ]}
+          height={240}
+        />
+      </div>
 
       {/* Row 2: My Calendar | My Tasks | Learning Progress */}
       <div className="row g-3 mb-3 align-items-stretch">

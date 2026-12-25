@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import ProtectedRoute from '../../components/layout/ProtectedRoute';
 import AppShell from '../../components/layout/AppShell';
 import { api } from '../../services/api';
+import { useAuth } from '../../hooks/useAuth';
+import { subscribeRealtimeSync } from '../../services/realtimeSync';
 import { useApiData, useApiList } from '../../hooks/useApi';
 import PastelStatCard from '../../components/ui/PastelStatCard';
 import LoadingSkeleton from '../../components/ui/LoadingSkeleton';
@@ -51,12 +53,12 @@ function activityMeta(a: ActivityLog): { icon: string; bg: string; color: string
   return { icon: 'bi-folder-fill', bg: 'rgba(124,58,237,0.12)', color: '#7c3aed', text };
 }
 
-const catBarGradients = [
-  'linear-gradient(180deg, #a3f838 0%, #65c915 100%)',
-  'linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%)',
-  'linear-gradient(180deg, #a78bfa 0%, #7c3aed 100%)',
-  'linear-gradient(180deg, #fbbf24 0%, #f59e0b 100%)',
-  'linear-gradient(180deg, #38bdf8 0%, #0284c7 100%)',
+const cat3DPalette = [
+  { front: 'linear-gradient(180deg, #b8ff54 0%, #65c915 100%)', side: 'linear-gradient(180deg, #57ad10 0%, #2e6405 100%)', top: 'linear-gradient(135deg, #ffffff 0%, #97f827 100%)', glow: 'rgba(151, 248, 39, 0.45)', accent: '#84e61f' },
+  { front: 'linear-gradient(180deg, #60a5fa 0%, #2563eb 100%)', side: 'linear-gradient(180deg, #1d4ed8 0%, #1e3a8a 100%)', top: 'linear-gradient(135deg, #ffffff 0%, #60a5fa 100%)', glow: 'rgba(56, 189, 248, 0.45)', accent: '#38bdf8' },
+  { front: 'linear-gradient(180deg, #c084fc 0%, #7c3aed 100%)', side: 'linear-gradient(180deg, #6d28d9 0%, #4c1d95 100%)', top: 'linear-gradient(135deg, #ffffff 0%, #c084fc 100%)', glow: 'rgba(192, 132, 252, 0.45)', accent: '#c084fc' },
+  { front: 'linear-gradient(180deg, #fcd34d 0%, #f59e0b 100%)', side: 'linear-gradient(180deg, #d97706 0%, #92400e 100%)', top: 'linear-gradient(135deg, #ffffff 0%, #fde047 100%)', glow: 'rgba(251, 191, 36, 0.45)', accent: '#fbbf24' },
+  { front: 'linear-gradient(180deg, #38bdf8 0%, #0284c7 100%)', side: 'linear-gradient(180deg, #0369a1 0%, #0c4a6e 100%)', top: 'linear-gradient(135deg, #ffffff 0%, #7dd3fc 100%)', glow: 'rgba(14, 165, 233, 0.45)', accent: '#38bdf8' },
 ];
 
 const donutPalette = ['#84e61f', '#2563eb', '#7c3aed', '#f59e0b', '#0ea5e9'];
@@ -70,6 +72,8 @@ export default function AnalyticsPage() {
 }
 
 function AnalyticsPageContent() {
+  const { session } = useAuth();
+  const userId = session?.user?.id ?? null;
   const [range, setRange] = useState<RangeKey>('30');
   const [showCustom, setShowCustom] = useState(false);
   const [from, setFrom] = useState('');
@@ -83,9 +87,9 @@ function AnalyticsPageContent() {
   const activity = useApiList<ActivityLog>('/api/activity', { page_size: 6 });
   const focus = useApiData<FocusStats>('/api/focus/stats');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       let params: Record<string, string> = {};
       if (range === 'custom') {
@@ -97,13 +101,30 @@ function AnalyticsPageContent() {
       }
       setData(await api.get<Summary>('/api/analytics/summary', params));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load analytics');
+      if (!silent) setError(err instanceof Error ? err.message : 'Could not load analytics');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [range, from, to]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    return subscribeRealtimeSync({
+      userId,
+      topics: ['tasks', 'study', 'focus', 'goals', 'projects', 'all'],
+      tables: ['tasks', 'learning_sessions', 'focus_sessions', 'goals', 'projects'],
+      onEvent: () => {
+        void load(true);
+        void tasks.silentReload();
+        void goals.silentReload();
+        void focus.silentReload();
+        void activity.silentReload();
+      },
+      debounceMs: 250,
+      pollIntervalMs: 25_000,
+    });
+  }, [userId, load, tasks.silentReload, goals.silentReload, focus.silentReload, activity.silentReload]);
 
   const stats = data?.stats ?? {};
   const focusHours = Math.round(((stats.focus_minutes ?? 0) / 60) * 10) / 10;
@@ -411,23 +432,35 @@ function AnalyticsPageContent() {
                   {categoryBars.length === 0 ? (
                     <EmptyState icon="bi-bar-chart" title="No categorized tasks" message="Add tasks with categories to compare output." />
                   ) : (
-                    <div className="cat-bars-wrap mt-auto">
-                      {categoryBars.map((bar, idx) => (
-                        <div className="cat-bar-item" key={bar.name}>
-                          <div className="fw-bold small mb-1" style={{ fontSize: '0.78rem' }}>{bar.pct}%</div>
+                    <div className="cat-3d-stage mt-auto">
+                      {categoryBars.map((bar, idx) => {
+                        const pal = cat3DPalette[idx % cat3DPalette.length];
+                        const hPct = Math.min(100, Math.max(18, Math.round(bar.pct * 1.45)));
+                        return (
                           <div
-                            className="cat-bar-fill"
-                            style={{
-                              height: `${Math.max(14, bar.pct * 1.4)}%`,
-                              background: catBarGradients[idx % catBarGradients.length],
-                            }}
+                            className="cat-3d-col"
+                            key={bar.name}
+                            style={{ '--pillar-delay': `${idx * 90}ms` } as React.CSSProperties}
                             title={`${bar.name}: ${bar.count} tasks (${bar.pct}%)`}
-                          />
-                          <div className="text-muted-ayuob text-truncate w-100 text-center mt-2" style={{ fontSize: '0.68rem' }}>
-                            {bar.name}
+                          >
+                            <div className="cat-3d-badge" style={{ color: pal.accent }}>
+                              {bar.pct}%
+                            </div>
+                            <div className="cat-3d-pillar-slot">
+                              <div className="cat-3d-floor-shadow" style={{ background: pal.glow }} />
+                              <div className="cat-3d-prism" style={{ height: `${hPct}%` }}>
+                                <span className="cat-3d-face-front" style={{ background: pal.front }} />
+                                <span className="cat-3d-face-side" style={{ background: pal.side }} />
+                                <span className="cat-3d-face-top" style={{ background: pal.top }} />
+                              </div>
+                            </div>
+                            <div className="cat-3d-label text-truncate w-100 text-center">
+                              {bar.name}
+                            </div>
+                            <div className="cat-3d-count">{bar.count} tasks</div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
