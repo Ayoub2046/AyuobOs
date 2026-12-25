@@ -8,6 +8,7 @@ import ErrorBanner from '../../components/ui/ErrorBanner';
 import UserAvatar from '../../components/ui/UserAvatar';
 import ProjectThumb from '../../components/projects/ProjectThumb';
 import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
+import DashboardStreakShowcase from '../../components/dashboard/DashboardStreakShowcase';
 import QuickCycleTaskModal from '../../components/tracker/QuickCycleTaskModal';
 import RestDaysModal from '../../components/tasks/RestDaysModal';
 import SmartDayPlannerModal from '../../components/tasks/SmartDayPlannerModal';
@@ -556,6 +557,9 @@ function TechDashboard() {
       </div>
 
       <ErrorBanner error={summary.error} onRetry={() => void summary.reload()} />
+
+      {/* Animated Total Streak Hero Showcase */}
+      <DashboardStreakShowcase />
 
       {/* Stat cards */}
       <div className="row g-3 mb-3">

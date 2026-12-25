@@ -4,6 +4,7 @@ import { useApiData, useApiList } from '../../hooks/useApi';
 import { api } from '../../services/api';
 import { useToast } from '../../components/ui/Toast';
 import DashboardDailyTracker from '../../components/tracker/DashboardDailyTracker';
+import DashboardStreakShowcase from '../../components/dashboard/DashboardStreakShowcase';
 import QuickCycleTaskModal from '../../components/tracker/QuickCycleTaskModal';
 import ImportButton from '../../components/import/ImportButton';
 import { downloadExcelTemplate } from '../import/excelUtils';
@@ -347,6 +348,9 @@ export default function StudentDashboard({ track }: { track: Extract<LearningTra
           </div>
         </div>
       </div>
+
+      {/* Animated Total Streak Hero Showcase */}
+      <DashboardStreakShowcase />
 
       {/* Row 1: 4 Clickable Crisp White KPI Cards */}
       <div className="row g-3 mb-3">

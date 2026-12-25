@@ -6654,3 +6654,452 @@ button.proj-detail-kpi:hover {
     margin-left: auto;
   }
 }
+
+/* ============================================================================
+   AYUOB OS — Animated Total Streak Showcase (Dashboard Hero)
+   ============================================================================ */
+.streak-hero-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  padding: 18px 22px;
+  background: linear-gradient(128deg, #051226 0%, #0b2447 52%, #11345c 100%);
+  border: 1px solid rgba(251, 146, 60, 0.34);
+  color: #f8fafc;
+  box-shadow: 0 18px 44px rgba(5, 18, 38, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.streak-hero-card.is-ignited {
+  border-color: rgba(251, 191, 36, 0.45);
+  box-shadow: 0 20px 48px rgba(5, 18, 38, 0.28), 0 0 28px rgba(249, 115, 22, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.streak-hero-card.is-rest-shield {
+  border-color: rgba(129, 140, 248, 0.5);
+}
+
+.streak-aurora {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(48px);
+  pointer-events: none;
+  z-index: 0;
+}
+.streak-aurora-a {
+  width: 240px;
+  height: 240px;
+  top: -90px;
+  left: -40px;
+  background: radial-gradient(circle, rgba(249, 115, 22, 0.34), rgba(250, 204, 21, 0.08) 60%, transparent 75%);
+  animation: streakAuroraFloatA 8s ease-in-out infinite alternate;
+}
+.streak-aurora-b {
+  width: 260px;
+  height: 260px;
+  right: -60px;
+  bottom: -110px;
+  background: radial-gradient(circle, rgba(151, 248, 39, 0.24), rgba(56, 189, 248, 0.08) 60%, transparent 75%);
+  animation: streakAuroraFloatB 10s ease-in-out infinite alternate;
+}
+.streak-shimmer-sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.055) 50%, transparent 65%);
+  transform: translateX(-100%);
+  animation: streakSweep 6.5s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 1;
+}
+
+@keyframes streakAuroraFloatA {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(26px, 18px) scale(1.14); }
+}
+@keyframes streakAuroraFloatB {
+  0% { transform: translate(0, 0) scale(1); }
+  100% { transform: translate(-24px, -16px) scale(1.12); }
+}
+@keyframes streakSweep {
+  0%, 55% { transform: translateX(-110%); }
+  100% { transform: translateX(130%); }
+}
+
+/* Living Flame Stage */
+.streak-flame-stage {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  border-radius: 22px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: radial-gradient(circle at 50% 62%, rgba(249, 115, 22, 0.28), rgba(7, 23, 45, 0.85) 74%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+  box-shadow: 0 10px 26px rgba(249, 115, 22, 0.24);
+}
+.streak-flame-stage:hover {
+  transform: scale(1.06);
+}
+.streak-flame-stage:active {
+  transform: scale(0.95);
+}
+.streak-orbit-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 25px;
+  border: 1.5px dashed rgba(251, 191, 36, 0.38);
+  animation: streakOrbitPulse 4s ease-in-out infinite;
+  pointer-events: none;
+}
+.streak-hero-card.is-rest-shield .streak-orbit-ring {
+  border-color: rgba(129, 140, 248, 0.65);
+}
+@keyframes streakOrbitPulse {
+  0%, 100% { transform: scale(1); opacity: 0.45; }
+  50% { transform: scale(1.045); opacity: 0.95; }
+}
+
+.streak-flame-svg {
+  width: 52px;
+  height: 52px;
+  filter: drop-shadow(0 0 12px rgba(251, 146, 60, 0.65));
+  overflow: visible;
+}
+.streak-hero-card.is-idle .streak-flame-svg {
+  filter: grayscale(0.45) opacity(0.72);
+}
+.flame-layer-outer {
+  transform-origin: 32px 54px;
+  animation: flameOuterSway 2.1s ease-in-out infinite;
+}
+.flame-layer-mid {
+  transform-origin: 32px 52px;
+  animation: flameMidSway 1.55s ease-in-out infinite;
+}
+.flame-layer-core {
+  transform-origin: 32px 50px;
+  animation: flameCorePulse 1.15s ease-in-out infinite;
+}
+
+@keyframes flameOuterSway {
+  0%, 100% { transform: translate(5px, 0) scaleY(1) skewX(0deg); }
+  35% { transform: translate(5px, 0) scaleY(1.06) skewX(-3deg); }
+  70% { transform: translate(5px, 0) scaleY(0.96) skewX(3deg); }
+}
+@keyframes flameMidSway {
+  0%, 100% { transform: scale(1, 1) skewX(0deg); }
+  45% { transform: scale(1.04, 1.09) skewX(4deg); }
+  80% { transform: scale(0.96, 0.95) skewX(-3deg); }
+}
+@keyframes flameCorePulse {
+  0%, 100% { transform: scale(0.94); opacity: 0.9; }
+  50% { transform: scale(1.1); opacity: 1; }
+}
+
+/* Rising Ember Particles */
+.streak-ember {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fde047;
+  box-shadow: 0 0 8px #fb923c;
+  opacity: 0;
+  pointer-events: none;
+}
+.streak-hero-card.is-ignited .streak-ember.e1 { left: 22px; bottom: 26px; animation: emberRise 2.2s ease-out infinite 0s; }
+.streak-hero-card.is-ignited .streak-ember.e2 { left: 50px; bottom: 22px; animation: emberRise 2.6s ease-out infinite 0.55s; background: #97f827; }
+.streak-hero-card.is-ignited .streak-ember.e3 { left: 36px; bottom: 32px; animation: emberRise 1.9s ease-out infinite 1.05s; width: 4px; height: 4px; }
+.streak-hero-card.is-ignited .streak-ember.e4 { left: 28px; bottom: 18px; animation: emberRise 2.4s ease-out infinite 1.55s; background: #fb923c; }
+
+@keyframes emberRise {
+  0% { transform: translate(0, 0) scale(0.5); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translate(6px, -44px) scale(0.15); opacity: 0; }
+}
+
+/* Tap / Level-Up Spark Burst */
+.streak-burst-ring {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.s-spark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #97f827;
+  box-shadow: 0 0 8px #fde047;
+  animation: sparkExplode 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.s-spark.sp1 { --tx: -42px; --ty: -34px; background: #fde047; }
+.s-spark.sp2 { --tx: 44px; --ty: -30px; background: #97f827; }
+.s-spark.sp3 { --tx: -48px; --ty: 14px; background: #fb923c; }
+.s-spark.sp4 { --tx: 48px; --ty: 18px; background: #38bdf8; }
+.s-spark.sp5 { --tx: 0px; --ty: -50px; background: #fef08a; }
+.s-spark.sp6 { --tx: 14px; --ty: 42px; background: #97f827; }
+@keyframes sparkExplode {
+  0% { transform: translate(-50%, -50%) scale(0.4); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(0); opacity: 0; }
+}
+
+.streak-shield-chip {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #6366f1;
+  color: #ffffff;
+  border: 2px solid #07172d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  box-shadow: 0 4px 10px rgba(99, 102, 241, 0.5);
+}
+
+/* Total Streak Typography */
+.streak-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.streak-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+.streak-status-pill.is-locked {
+  background: rgba(151, 248, 39, 0.18);
+  color: #97f827;
+}
+.streak-status-pill.is-rest {
+  background: rgba(129, 140, 248, 0.24);
+  color: #c7d2fe;
+}
+.streak-status-pill.is-pending {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fde047;
+  animation: streakStatusPulse 2s ease-in-out infinite;
+}
+@keyframes streakStatusPulse {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 1; }
+}
+
+.streak-hero-number {
+  font-size: clamp(2.15rem, 3.4vw, 2.85rem);
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  background: linear-gradient(125deg, #ffffff 0%, #fde047 52%, #97f827 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.streak-hero-unit {
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: rgba(226, 232, 240, 0.8);
+}
+.streak-hero-sub {
+  font-size: 0.74rem;
+  color: rgba(203, 213, 225, 0.82);
+  margin-top: 2px;
+}
+
+/* 7-Day Animated Flame Strip */
+.streak-7day-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.streak-day-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 4px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  animation: streakNodeIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--stagger, 0ms);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.streak-day-node:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+.streak-day-node.is-today {
+  border-color: rgba(151, 248, 39, 0.55);
+  background: rgba(151, 248, 39, 0.1);
+}
+@keyframes streakNodeIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.streak-day-dow {
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: rgba(203, 213, 225, 0.75);
+}
+.streak-day-node.is-today .streak-day-dow {
+  color: #97f827;
+}
+.streak-day-orb {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+}
+.streak-day-node.is-active .streak-day-orb {
+  background: linear-gradient(135deg, #f97316, #facc15);
+  color: #08172b;
+  box-shadow: 0 4px 14px rgba(249, 115, 22, 0.45);
+}
+.streak-day-node.is-active.is-today .streak-day-orb {
+  background: linear-gradient(135deg, #97f827, #22c55e);
+  color: #08172b;
+  box-shadow: 0 0 0 3px rgba(151, 248, 39, 0.25), 0 4px 16px rgba(151, 248, 39, 0.45);
+}
+.streak-day-node.is-rest .streak-day-orb {
+  background: rgba(99, 102, 241, 0.28);
+  color: #c7d2fe;
+  font-size: 0.74rem;
+}
+.streak-day-node.is-missed .streak-day-orb {
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(148, 163, 184, 0.7);
+}
+.streak-day-node.is-missed.is-today .streak-day-orb {
+  border: 1.5px dashed rgba(251, 191, 36, 0.75);
+  color: #fde047;
+  animation: focusPulseDot 1.8s infinite;
+}
+.streak-day-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.45);
+}
+.streak-day-num {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: rgba(241, 245, 249, 0.85);
+}
+
+/* Milestone Shimmer Progress Bar */
+.streak-milestone-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.streak-milestone-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f97316 0%, #facc15 55%, #97f827 100%);
+  background-size: 200% 100%;
+  animation: streakBarFlow 3.2s linear infinite;
+  transition: width 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes streakBarFlow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+/* 4 Right-Side Mini Streak Breakdown Glass Tiles */
+.streak-breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.streak-mini-stat {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.streak-mini-stat:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(151, 248, 39, 0.4);
+  color: #ffffff;
+}
+.streak-mini-stat i {
+  font-size: 1rem;
+  flex-shrink: 0;
+}
+.streak-mini-val {
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.streak-mini-lbl {
+  font-size: 0.64rem;
+  color: rgba(203, 213, 225, 0.78);
+  white-space: nowrap;
+}
+
+@media (max-width: 575.98px) {
+  .streak-hero-card {
+    padding: 15px 14px;
+  }
+  .streak-flame-stage {
+    width: 66px;
+    height: 66px;
+  }
+  .streak-flame-svg {
+    width: 44px;
+    height: 44px;
+  }
+  .streak-day-orb {
+    width: 24px;
+    height: 24px;
+    font-size: 0.74rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streak-aurora,
+  .streak-shimmer-sweep,
+  .streak-orbit-ring,
+  .flame-layer-outer,
+  .flame-layer-mid,
+  .flame-layer-core,
+  .streak-ember,
+  .streak-milestone-fill,
+  .streak-day-node {
+    animation: none !important;
+  }
+}
